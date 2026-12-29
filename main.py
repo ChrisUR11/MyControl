@@ -1,4 +1,4 @@
-"""Punto de entrada principal de MyControl (Fase 1).
+"""Punto de entrada principal de MyControl.
 
 Ejecutar con:
     python main.py
@@ -6,49 +6,34 @@ Ejecutar con:
 
 from __future__ import annotations
 
-from nicegui import ui
+from pathlib import Path
 
-from app.config import APP_NAME, APP_PORT, APP_RELOAD, APP_STORAGE_SECRET
-from app.firebase_client import check_firebase_connection
-from app.utils.formatting import format_crc
+from fastapi.responses import FileResponse
+from nicegui import app, ui
+
+from app.config import APP_NAME, APP_PORT, APP_RELOAD, APP_STORAGE_SECRET, BASE_DIR
+from app.pages.dashboard import register_dashboard_page
+from app.pages.placeholders import register_placeholder_pages
+
+STATIC_DIR: Path = BASE_DIR / "static"
+
+# Archivos estáticos (manifest.json, íconos, etc.)
+app.add_static_files("/static", str(STATIC_DIR))
 
 
-@ui.page("/")
-def index() -> None:
-    """Página inicial de verificación de entorno (Fase 1)."""
-    connected, status_message = check_firebase_connection()
+@app.get("/sw.js")
+def service_worker() -> FileResponse:
+    """Sirve el Service Worker desde la raíz para que controle toda la app."""
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
 
-    with ui.header().classes("items-center justify-between bg-slate-900 text-white px-6"):
-        with ui.row().classes("items-center gap-2"):
-            ui.icon("account_balance_wallet", size="sm")
-            ui.label(APP_NAME).classes("text-lg font-semibold")
-        ui.badge("Fase 1", color="emerald-600")
 
-    with ui.column().classes("w-full max-w-2xl mx-auto p-6 gap-4"):
-        ui.label("¡Bienvenido a MyControl!").classes("text-2xl font-bold text-slate-800")
-        ui.label(
-            "Aplicación de control de finanzas personales construida en Python con NiceGUI y Firestore."
-        ).classes("text-slate-600")
-
-        with ui.card().classes("w-full"):
-            ui.label("Estado de conexión").classes("text-base font-semibold")
-            with ui.row().classes("items-center gap-2 mt-1"):
-                ui.icon(
-                    "check_circle" if connected else "info",
-                    color="positive" if connected else "warning",
-                )
-                ui.label(status_message).classes("text-sm")
-
-        with ui.card().classes("w-full"):
-            ui.label("Prueba de formato de moneda (CRC)").classes("text-base font-semibold")
-            ui.label(f"Ejemplo de ingreso: {format_crc(350000)}").classes("text-emerald-700")
-            ui.label(f"Ejemplo de gasto: {format_crc(-18500)}").classes("text-rose-700")
-
-        with ui.card().classes("w-full bg-slate-50"):
-            ui.label("Próximos pasos").classes("text-base font-semibold")
-            ui.label("• Fase 2: Layout responsivo (web + móvil) y configuración PWA").classes("text-sm")
-            ui.label("• Fase 3: Registro y login multi-usuario con Firebase Auth").classes("text-sm")
-            ui.label("• Fase 4: Ingresar gastos y entradas en Firestore").classes("text-sm")
+# Registrar páginas
+register_dashboard_page()
+register_placeholder_pages()
 
 
 if __name__ in {"__main__", "__mp_main__"}:
@@ -57,4 +42,5 @@ if __name__ in {"__main__", "__mp_main__"}:
         port=APP_PORT,
         reload=APP_RELOAD,
         storage_secret=APP_STORAGE_SECRET,
+        favicon=STATIC_DIR / "icons" / "icon.svg",
     )
