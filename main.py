@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from nicegui import app, ui
 
 from app.config import APP_NAME, APP_PORT, APP_RELOAD, APP_STORAGE_SECRET, BASE_DIR
+from app.pages.auth import register_auth_page
 from app.pages.dashboard import register_dashboard_page
 from app.pages.placeholders import register_placeholder_pages
 
@@ -32,6 +33,7 @@ def service_worker() -> FileResponse:
 
 
 # Registrar páginas
+register_auth_page()
 register_dashboard_page()
 register_placeholder_pages()
 
