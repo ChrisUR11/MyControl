@@ -51,6 +51,51 @@ _GENERIC_ERROR_MSG = (
 
 
 @dataclass(slots=True)
+class PasswordRuleStatus:
+    """Estado de cumplimiento de un requisito individual de contraseña."""
+
+    key: str
+    label: str
+    passed: bool
+
+
+def evaluate_password_rules(password: str) -> list[PasswordRuleStatus]:
+    """Evalúa en tiempo real los 5 requisitos de seguridad de la contraseña."""
+    return [
+        PasswordRuleStatus(
+            key="min_length",
+            label="Mínimo 6 caracteres",
+            passed=len(password) >= 6,
+        ),
+        PasswordRuleStatus(
+            key="uppercase",
+            label="Al menos una letra mayúscula (A-Z)",
+            passed=any(ch.isupper() for ch in password),
+        ),
+        PasswordRuleStatus(
+            key="lowercase",
+            label="Al menos una letra minúscula (a-z)",
+            passed=any(ch.islower() for ch in password),
+        ),
+        PasswordRuleStatus(
+            key="digit",
+            label="Al menos un número (0-9)",
+            passed=any(ch.isdigit() for ch in password),
+        ),
+        PasswordRuleStatus(
+            key="special",
+            label="Al menos un carácter especial (!@#$%...)",
+            passed=any(not ch.isalnum() and not ch.isspace() for ch in password),
+        ),
+    ]
+
+
+def is_password_strong(password: str) -> bool:
+    """Indica si la contraseña cumple todos los requisitos."""
+    return all(rule.passed for rule in evaluate_password_rules(password))
+
+
+@dataclass(slots=True)
 class UserSession:
     """Datos básicos del usuario autenticado para guardar en su sesión."""
 
@@ -148,8 +193,11 @@ async def register_user(
 
     if not password:
         return AuthResult(False, "Por favor elige una contraseña.")
-    if len(password) < 6:
-        return AuthResult(False, "La contraseña debe tener al menos 6 caracteres.")
+    if not is_password_strong(password):
+        return AuthResult(
+            False,
+            "Tu contraseña aún no cumple todos los requisitos marcados en la lista.",
+        )
     if password != password_confirm:
         return AuthResult(False, "Las contraseñas no coinciden. Revísalas por favor.")
 

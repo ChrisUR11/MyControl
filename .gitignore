@@ -17,6 +17,9 @@ serviceAccountKey.json
 *firebase-adminsdk*.json
 secrets/
 
+# Sesiones locales de NiceGUI
+.nicegui/
+
 # IDE / SO
 .vscode/
 .idea/
