@@ -7,6 +7,7 @@ Importante:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 import logging
 import re
@@ -237,7 +238,9 @@ async def register_user(
                     },
                 )
 
-        final_name = _ensure_user_profile(uid, clean_email, clean_name)
+        final_name = await asyncio.to_thread(
+            _ensure_user_profile, uid, clean_email, clean_name
+        )
         return AuthResult(
             ok=True,
             message=f"¡Bienvenido, {final_name}! Tu cuenta ya está lista.",
@@ -290,7 +293,9 @@ async def login_user(email: str, password: str) -> AuthResult:
             uid = payload["localId"]
             auth_name = str(payload.get("displayName") or "").strip()
 
-        final_name = _ensure_user_profile(uid, clean_email, auth_name)
+        final_name = await asyncio.to_thread(
+            _ensure_user_profile, uid, clean_email, auth_name
+        )
         return AuthResult(
             ok=True,
             message=f"¡Qué gusto verte de nuevo, {final_name}!",
