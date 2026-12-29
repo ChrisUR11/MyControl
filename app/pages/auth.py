@@ -271,18 +271,12 @@ def register_auth_page() -> None:
                             progress_bars: list[Any] = []
 
                             with rules_panel:
-                                with ui.row().classes(
-                                    "w-full items-center justify-between no-wrap"
-                                ):
-                                    with ui.row().classes("items-center gap-1.5"):
-                                        shield_icon = ui.icon(
-                                            "shield", size="xs"
-                                        ).classes("text-rose-500")
-                                        ui.label("Tu contraseña debe tener").classes(
-                                            "text-xs font-bold uppercase tracking-wide text-slate-700"
-                                        )
-                                    counter_badge = ui.label("0 / 5").classes(
-                                        "text-xs font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700"
+                                with ui.row().classes("w-full items-center gap-1.5 no-wrap"):
+                                    shield_icon = ui.icon(
+                                        "shield", size="xs"
+                                    ).classes("text-rose-500 shrink-0")
+                                    ui.label("Tu contraseña debe tener").classes(
+                                        "text-xs font-bold uppercase tracking-wide text-slate-700"
                                     )
 
                                 # Barra visual de fortaleza en 5 segmentos
@@ -414,19 +408,6 @@ def register_auth_page() -> None:
 
                                 # Color general del cuadro según progreso completo
                                 all_ready = passed_count == 5 and passwords_match
-                                if passed_count == 5:
-                                    counter_badge.set_text("¡Lista!")
-                                    counter_badge.classes(
-                                        remove="bg-rose-100 text-rose-700",
-                                        add="bg-emerald-100 text-emerald-800",
-                                    )
-                                else:
-                                    counter_badge.set_text(f"{passed_count} / 5")
-                                    counter_badge.classes(
-                                        remove="bg-emerald-100 text-emerald-800",
-                                        add="bg-rose-100 text-rose-700",
-                                    )
-
                                 if all_ready:
                                     rules_panel.classes(
                                         remove="border-rose-200 bg-rose-50/40",
