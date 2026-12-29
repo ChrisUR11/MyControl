@@ -1,0 +1,24 @@
+# Entorno virtual de Python
+.venv/
+venv/
+env/
+
+# Caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Variables de entorno y credenciales (NUNCA subir a GitHub)
+.env
+.env.*
+!.env.example
+serviceAccountKey.json
+*firebase-adminsdk*.json
+secrets/
+
+# IDE / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
