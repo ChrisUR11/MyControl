@@ -15,6 +15,7 @@ from app.services.auth_service import (
     send_password_reset,
 )
 from app.ui.layout import setup_pwa_head
+from app.ui.loading import LoadingOverlay, run_with_loading
 from app.ui.session import get_current_user, save_user_session
 
 
@@ -27,6 +28,7 @@ def register_auth_page() -> None:
             return RedirectResponse("/")
 
         setup_pwa_head()
+        loading_overlay = LoadingOverlay()
 
         # Diálogo para recuperar contraseña
         with ui.dialog() as reset_dialog, ui.card().classes(
@@ -45,9 +47,12 @@ def register_auth_page() -> None:
             reset_feedback = ui.label("").classes("text-sm hidden")
 
             async def handle_reset() -> None:
-                reset_btn.disable()
                 reset_feedback.classes(add="hidden")
-                try:
+                async with run_with_loading(
+                    reset_btn,
+                    idle_label="Enviar enlace",
+                    busy_label="Enviando...",
+                ):
                     result = await send_password_reset(reset_email.value or "")
                     if result.ok:
                         ui.notify(result.message, type="positive", position="top")
@@ -58,8 +63,6 @@ def register_auth_page() -> None:
                             remove="hidden text-emerald-700",
                             add="text-rose-600",
                         )
-                finally:
-                    reset_btn.enable()
 
             reset_email.on("keydown.enter", handle_reset)
 
@@ -69,8 +72,8 @@ def register_auth_page() -> None:
                 ).classes("text-slate-600 rounded-xl")
                 reset_btn = (
                     ui.button("Enviar enlace", on_click=handle_reset)
-                    .props("unelevated no-caps")
-                    .classes("bg-emerald-600 text-white rounded-xl px-4")
+                    .props("unelevated no-caps color=primary")
+                    .classes("text-white rounded-xl px-4")
                 )
 
         # Contenedor principal centrado (móvil y escritorio)
@@ -152,20 +155,28 @@ def register_auth_page() -> None:
 
                         async def handle_login() -> None:
                             clear_feedback()
-                            login_btn.disable()
-                            try:
+                            async with run_with_loading(
+                                login_btn,
+                                idle_label="Entrar a mi cuenta",
+                                busy_label="Iniciando sesión...",
+                                overlay=loading_overlay,
+                                overlay_message="Iniciando tu sesión...",
+                            ) as loading_state:
                                 result = await login_user(
                                     login_email.value or "",
                                     login_password.value or "",
                                 )
                                 if result.ok and result.user:
+                                    loading_state["keep"] = True
+                                    loading_overlay.update_message(
+                                        "¡Listo! Abriendo tus finanzas...",
+                                        "Cargando tu resumen",
+                                    )
                                     save_user_session(result.user)
                                     ui.notify(result.message, type="positive", position="top")
                                     ui.navigate.to("/")
                                 else:
                                     show_feedback(result.message, is_error=True)
-                            finally:
-                                login_btn.enable()
 
                         login_email.on("keydown.enter", handle_login)
                         login_password.on("keydown.enter", handle_login)
@@ -185,9 +196,9 @@ def register_auth_page() -> None:
 
                         login_btn = (
                             ui.button("Entrar a mi cuenta", on_click=handle_login)
-                            .props("unelevated no-caps")
+                            .props("unelevated no-caps color=primary")
                             .classes(
-                                "w-full bg-emerald-600 text-white rounded-xl py-2.5 font-semibold mt-1"
+                                "w-full text-white rounded-xl py-2.5 font-semibold mt-1"
                             )
                         )
 
@@ -232,8 +243,13 @@ def register_auth_page() -> None:
 
                                 async def handle_register() -> None:
                                     clear_feedback()
-                                    reg_btn.disable()
-                                    try:
+                                    async with run_with_loading(
+                                        reg_btn,
+                                        idle_label="Crear mi cuenta",
+                                        busy_label="Creando tu cuenta...",
+                                        overlay=loading_overlay,
+                                        overlay_message="Preparando tu cuenta nueva...",
+                                    ) as loading_state:
                                         result = await register_user(
                                             reg_name.value or "",
                                             reg_email.value or "",
@@ -241,6 +257,11 @@ def register_auth_page() -> None:
                                             reg_password_confirm.value or "",
                                         )
                                         if result.ok and result.user:
+                                            loading_state["keep"] = True
+                                            loading_overlay.update_message(
+                                                "¡Cuenta creada! Entrando...",
+                                                "Preparando tu panel",
+                                            )
                                             save_user_session(result.user)
                                             ui.notify(
                                                 result.message,
@@ -250,16 +271,14 @@ def register_auth_page() -> None:
                                             ui.navigate.to("/")
                                         else:
                                             show_feedback(result.message, is_error=True)
-                                    finally:
-                                        reg_btn.enable()
 
                                 reg_password_confirm.on("keydown.enter", handle_register)
 
                                 reg_btn = (
                                     ui.button("Crear mi cuenta", on_click=handle_register)
-                                    .props("unelevated no-caps")
+                                    .props("unelevated no-caps color=primary")
                                     .classes(
-                                        "w-full bg-emerald-600 text-white rounded-xl py-2.5 font-semibold mt-1"
+                                        "w-full text-white rounded-xl py-2.5 font-semibold mt-1"
                                     )
                                 )
 

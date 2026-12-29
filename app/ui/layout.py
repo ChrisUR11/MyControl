@@ -38,7 +38,8 @@ MOBILE_NAV_ITEMS: list[tuple[str, str, str]] = [
 
 
 def setup_pwa_head() -> None:
-    """Agrega metadatos PWA y registra el Service Worker en cada página."""
+    """Agrega colores de marca, metadatos PWA y registra el Service Worker."""
+    ui.colors(primary="#059669", positive="#059669", negative="#e11d48")
     ui.add_head_html(
         """
         <link rel="manifest" href="/static/manifest.json" />
