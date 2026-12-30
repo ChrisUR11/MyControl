@@ -1,0 +1,14 @@
+rules_version = '2';
+
+// Reglas de seguridad recomendadas para MyControl en producción.
+// Como toda la lectura y escritura la realiza nuestro servidor Python mediante
+// Firebase Admin SDK (cuenta de servicio privada), cerramos por completo el acceso
+// directo desde clientes externos. Así nadie puede consultar ni modificar datos
+// saltándose el inicio de sesión de tu servidor.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

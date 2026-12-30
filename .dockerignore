@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv
+venv
+env
+__pycache__
+*.pyc
+.pytest_cache
+.env
+.env.*
+secrets
+*firebase-adminsdk*.json
+serviceAccountKey.json
+.nicegui
+.vscode
+.idea
+README.md

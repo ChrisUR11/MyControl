@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mycontrol
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_RELOAD
+        value: "false"
+      - key: APP_STORAGE_SECRET
+        generateValue: true
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      - key: FIREBASE_CREDENTIALS_JSON
+        sync: false
