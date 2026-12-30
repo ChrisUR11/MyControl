@@ -129,10 +129,11 @@ def _validate_fixed_inputs(
     if amt_err or amount is None:
         return None, amt_err
 
-    valid_categories = {c.name for c in EXPENSE_CATEGORIES}
     clean_cat = (category or "").strip()
-    if not clean_cat or clean_cat not in valid_categories:
+    if not clean_cat:
         return None, "Por favor elige una categoría de la lista."
+    if len(clean_cat) > 50:
+        return None, "El nombre de la categoría es demasiado largo."
 
     clean_method = (payment_method or "").strip() or PAYMENT_METHODS[0]
     if clean_method not in PAYMENT_METHODS:

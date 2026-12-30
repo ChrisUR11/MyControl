@@ -6,10 +6,11 @@ from typing import Any, Optional
 
 from nicegui import ui
 
-from app.services.categories import (
-    PAYMENT_METHODS,
-    get_categories_for_kind,
-    get_category_icon,
+from app.services.categories import PAYMENT_METHODS
+from app.services.preferences_service import (
+    UserPreferences,
+    merge_categories,
+    resolve_category_icon,
 )
 from app.services.transaction_service import (
     Transaction,
@@ -20,6 +21,7 @@ from app.services.transaction_service import (
     update_transaction,
 )
 from app.ui.loading import run_with_loading
+from app.ui.session import get_cached_preferences
 from app.utils.dates import (
     current_month_key,
     format_month_label,
@@ -45,7 +47,8 @@ def render_transactions_section(
     accent_icon_color = "text-emerald-600" if is_income else "text-rose-600"
     btn_prop_color = "primary" if is_income else "negative"
 
-    categories = [c.name for c in get_categories_for_kind(kind)]
+    prefs = get_cached_preferences()
+    categories = [c.name for c in merge_categories(kind, prefs)]
 
     state: dict[str, Any] = {
         "month_key": current_month_key(),
@@ -469,6 +472,7 @@ def render_transactions_section(
             for tx in filtered:
                 _render_transaction_card(
                     tx=tx,
+                    prefs=prefs,
                     is_income=is_income,
                     accent_bg_soft=accent_bg_soft,
                     accent_icon_color=accent_icon_color,
@@ -506,6 +510,7 @@ def render_transactions_section(
 def _render_transaction_card(
     *,
     tx: Transaction,
+    prefs: UserPreferences,
     is_income: bool,
     accent_bg_soft: str,
     accent_icon_color: str,
@@ -513,7 +518,7 @@ def _render_transaction_card(
     on_edit: Any,
     on_delete: Any,
 ) -> None:
-    icon_name = get_category_icon(tx.kind, tx.category)
+    icon_name = resolve_category_icon(tx.kind, tx.category, prefs)
     title_text = tx.description if tx.description else tx.category
     sign_prefix = "+" if is_income else "-"
 

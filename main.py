@@ -17,8 +17,8 @@ from app.pages.dashboard import register_dashboard_page
 from app.pages.expenses import register_expenses_page
 from app.pages.fixed_expenses import register_fixed_expenses_page
 from app.pages.income import register_income_page
-from app.pages.placeholders import register_placeholder_pages
 from app.pages.predictions import register_predictions_page
+from app.pages.settings import register_settings_page
 from app.pages.trends import register_trends_page
 
 STATIC_DIR: Path = BASE_DIR / "static"
@@ -37,7 +37,7 @@ def service_worker() -> FileResponse:
     )
 
 
-# Registrar páginas
+# Registrar todas las páginas de la aplicación
 register_auth_page()
 register_dashboard_page()
 register_expenses_page()
@@ -45,7 +45,7 @@ register_income_page()
 register_fixed_expenses_page()
 register_trends_page()
 register_predictions_page()
-register_placeholder_pages()
+register_settings_page()
 
 
 if __name__ in {"__main__", "__mp_main__"}:
