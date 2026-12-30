@@ -72,17 +72,25 @@ def register_trends_page() -> None:
                     ).classes("text-sm text-slate-500")
 
                 with ui.row().classes("items-center gap-2 flex-wrap"):
+                    ui.button(
+                        "Predicciones",
+                        icon="auto_graph",
+                        on_click=lambda: ui.navigate.to("/predicciones"),
+                    ).props("outline dense no-caps").classes(
+                        "text-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm"
+                    )
+
                     range_select = (
                         ui.select(
                             options={6: "Últimos 6 meses", 12: "Últimos 12 meses"},
                             value=6,
                         )
                         .props("outlined dense")
-                        .classes("bg-white rounded-xl min-w-[155px]")
+                        .classes("mc-surface rounded-xl min-w-[155px]")
                     )
 
                     with ui.row().classes(
-                        "items-center gap-1 bg-white border border-slate-200 rounded-xl px-2 py-1 shadow-sm"
+                        "items-center gap-1 mc-surface border border-slate-200 rounded-xl px-2 py-1 shadow-sm"
                     ):
                         async def go_prev() -> None:
                             state["month_key"] = shift_month_key(
@@ -151,7 +159,10 @@ def register_trends_page() -> None:
                     ordered_keys,
                     state["month_key"],
                 )
-                _draw_trends_report(report)
+                _draw_trends_report(
+                    report,
+                    is_dark=get_cached_preferences().dark_mode,
+                )
 
         async def reload_trends() -> None:
             state["loading"] = True
@@ -175,7 +186,19 @@ def register_trends_page() -> None:
         ui.timer(0.05, reload_trends, once=True)
 
 
-def _draw_trends_report(report: TrendsReport) -> None:
+def _draw_trends_report(report: TrendsReport, *, is_dark: bool = False) -> None:
+    axis_text = "#cbd5e1" if is_dark else "#475569"
+    grid_line = "#1f2937" if is_dark else "#e2e8f0"
+    pie_border = "#111827" if is_dark else "#ffffff"
+    tooltip_style = (
+        {
+            "backgroundColor": "#1e293b",
+            "borderColor": "#334155",
+            "textStyle": {"color": "#f8fafc"},
+        }
+        if is_dark
+        else {}
+    )
     # --- 1. Tarjetas de hallazgos rápidos ---
     with ui.element("div").classes(
         "w-full grid grid-cols-1 md:grid-cols-3 gap-4"
@@ -246,8 +269,12 @@ def _draw_trends_report(report: TrendsReport) -> None:
 
         ui.echart(
             {
-                "tooltip": {"trigger": "axis"},
-                "legend": {"data": ["Entradas (₡)", "Gastos (₡)"], "bottom": 0},
+                "tooltip": {"trigger": "axis", **tooltip_style},
+                "legend": {
+                    "data": ["Entradas (₡)", "Gastos (₡)"],
+                    "bottom": 0,
+                    "textStyle": {"color": axis_text},
+                },
                 "grid": {
                     "left": "3%",
                     "right": "3%",
@@ -259,8 +286,13 @@ def _draw_trends_report(report: TrendsReport) -> None:
                     "type": "category",
                     "data": x_labels,
                     "axisTick": {"alignWithLabel": True},
+                    "axisLabel": {"color": axis_text},
                 },
-                "yAxis": {"type": "value"},
+                "yAxis": {
+                    "type": "value",
+                    "axisLabel": {"color": axis_text},
+                    "splitLine": {"lineStyle": {"color": grid_line}},
+                },
                 "series": [
                     {
                         "name": "Entradas (₡)",
@@ -312,7 +344,7 @@ def _draw_trends_report(report: TrendsReport) -> None:
                     ui.echart(
                         {
                             "color": _CHART_PALETTE,
-                            "tooltip": {"trigger": "item"},
+                            "tooltip": {"trigger": "item", **tooltip_style},
                             "series": [
                                 {
                                     "name": "Gastos (₡)",
@@ -320,7 +352,7 @@ def _draw_trends_report(report: TrendsReport) -> None:
                                     "radius": ["45%", "75%"],
                                     "itemStyle": {
                                         "borderRadius": 6,
-                                        "borderColor": "#ffffff",
+                                        "borderColor": pie_border,
                                         "borderWidth": 2,
                                     },
                                     "label": {"show": False},
@@ -385,7 +417,7 @@ def _draw_trends_report(report: TrendsReport) -> None:
 
             ui.echart(
                 {
-                    "tooltip": {"trigger": "axis"},
+                    "tooltip": {"trigger": "axis", **tooltip_style},
                     "grid": {
                         "left": "3%",
                         "right": "3%",
@@ -396,8 +428,13 @@ def _draw_trends_report(report: TrendsReport) -> None:
                     "xAxis": {
                         "type": "category",
                         "data": report.daily_days,
+                        "axisLabel": {"color": axis_text},
                     },
-                    "yAxis": {"type": "value"},
+                    "yAxis": {
+                        "type": "value",
+                        "axisLabel": {"color": axis_text},
+                        "splitLine": {"lineStyle": {"color": grid_line}},
+                    },
                     "series": [
                         {
                             "name": "Gastado ese día (₡)",

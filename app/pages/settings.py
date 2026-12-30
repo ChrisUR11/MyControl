@@ -52,8 +52,6 @@ def register_settings_page() -> None:
             "cat_kind": "expense",
         }
 
-        dark_ctrl = ui.dark_mode(value=cached.dark_mode)
-
         with app_layout("Personalización", "/personalizacion"):
             with ui.column().classes("gap-0.5"):
                 ui.label("Personaliza tu experiencia").classes(
@@ -98,7 +96,11 @@ def register_settings_page() -> None:
                             )
 
                         def on_dark_toggle(e: Any) -> None:
-                            dark_ctrl.set_value(bool(e.value))
+                            is_dark = bool(e.value)
+                            ui.run_javascript(
+                                f"document.body.classList.toggle('body--dark', {'true' if is_dark else 'false'});"
+                                f"document.body.classList.toggle('body--light', {'false' if is_dark else 'true'});"
+                            )
 
                         dark_switch = ui.switch(
                             value=cached.dark_mode,
@@ -117,10 +119,16 @@ def register_settings_page() -> None:
                     with swatches_row:
                         for key, label, hex_code in ACCENT_PALETTE:
                             is_sel = state["selected_accent"] == key
-                            ring_cls = (
-                                "ring-2 ring-offset-2 ring-slate-800 font-semibold"
+                            btn_cls = (
+                                "font-semibold"
                                 if is_sel
-                                else "opacity-80 hover:opacity-100"
+                                else "border border-slate-200 opacity-85 hover:opacity-100"
+                            )
+                            btn_style = (
+                                f"border: 2px solid {hex_code}; "
+                                f"background-color: color-mix(in srgb, {hex_code} 16%, transparent);"
+                                if is_sel
+                                else ""
                             )
 
                             def pick_color(k: str = key, hx: str = hex_code) -> None:
@@ -135,8 +143,8 @@ def register_settings_page() -> None:
                             with ui.button(on_click=pick_color).props(
                                 "flat no-caps"
                             ).classes(
-                                f"rounded-xl border border-slate-200 px-3 py-2 gap-2 items-center {ring_cls}"
-                            ):
+                                f"mc-surface rounded-xl px-3 py-2 gap-2 items-center {btn_cls}"
+                            ).style(btn_style):
                                 with ui.element("div").classes(
                                     "w-5 h-5 rounded-full flex items-center justify-center text-white"
                                 ).style(f"background-color: {hex_code}"):
@@ -296,7 +304,7 @@ def register_settings_page() -> None:
                             placeholder="Ej. Mascotas, Cafeterías, Beca, Viajes...",
                         )
                         .props("outlined dense maxlength=36")
-                        .classes("w-full bg-white rounded-xl")
+                        .classes("w-full mc-surface rounded-xl")
                     )
 
                     ui.label("Elige un ícono").classes(
@@ -312,7 +320,7 @@ def register_settings_page() -> None:
                                 cls = (
                                     "border-2 border-emerald-600 bg-emerald-50 text-emerald-700"
                                     if active_ic
-                                    else "border border-slate-200 bg-white text-slate-600"
+                                    else "border border-slate-200 mc-surface text-slate-600"
                                 )
 
                                 def select_ic(name: str = ic_name) -> None:
@@ -418,7 +426,7 @@ def register_settings_page() -> None:
                                 for c in custom_items:
                                     with ui.row().classes(
                                         "items-center gap-1.5 rounded-xl border border-slate-200 "
-                                        "bg-white px-3 py-1.5 shadow-sm"
+                                        "mc-surface px-3 py-1.5 shadow-sm"
                                     ):
                                         ui.icon(c.icon, size="xs", color="primary")
                                         ui.label(c.name).classes(
@@ -460,7 +468,6 @@ def register_settings_page() -> None:
                 save_cached_preferences(fresh)
                 name_input.set_value(fresh.display_name)
                 dark_switch.set_value(fresh.dark_mode)
-                dark_ctrl.set_value(fresh.dark_mode)
                 budget_input.set_value(
                     ""
                     if fresh.monthly_budget <= 0

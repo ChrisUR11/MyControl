@@ -36,6 +36,7 @@ from app.utils.dates import (
     format_short_date,
     shift_month_key,
 )
+from app.utils.export_csv import build_transactions_csv_bytes
 from app.utils.formatting import format_crc
 
 
@@ -77,7 +78,7 @@ def register_dashboard_page() -> None:
                     ).classes("text-sm text-slate-500")
 
                 with ui.row().classes(
-                    "items-center gap-1 bg-white border border-slate-200 rounded-xl px-2 py-1 shadow-sm"
+                    "items-center gap-1 mc-surface border border-slate-200 rounded-xl px-2 py-1 shadow-sm"
                 ):
                     async def prev_month() -> None:
                         state["month_key"] = shift_month_key(state["month_key"], -1)
@@ -190,15 +191,43 @@ def register_dashboard_page() -> None:
 
                 fixed_summary_container = ui.column().classes("w-full gap-2")
 
+            def export_month_csv() -> None:
+                txs: list[Transaction] = state["transactions"]
+                if not txs:
+                    ui.notify(
+                        "Aún no hay movimientos en este mes para descargar.",
+                        type="warning",
+                        position="top",
+                    )
+                    return
+                csv_bytes = build_transactions_csv_bytes(txs)
+                ui.download(
+                    csv_bytes,
+                    f"mycontrol_resumen_{state['month_key']}.csv",
+                )
+                ui.notify(
+                    "Descargando el reporte del mes para Excel...",
+                    type="positive",
+                    position="top",
+                )
+
             # Últimos movimientos del mes
             with ui.card().classes(
                 "w-full rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-5 gap-3"
             ):
-                with ui.row().classes("w-full items-center justify-between"):
+                with ui.row().classes("w-full items-center justify-between gap-2 flex-wrap"):
                     ui.label("Movimientos recientes del mes").classes(
                         "text-base font-semibold text-slate-800"
                     )
-                    recent_count_lbl = ui.label("").classes("text-xs text-slate-500")
+                    with ui.row().classes("items-center gap-2"):
+                        recent_count_lbl = ui.label("").classes("text-xs text-slate-500")
+                        ui.button(
+                            "Exportar mes",
+                            icon="download",
+                            on_click=export_month_csv,
+                        ).props("flat dense no-caps").classes(
+                            "text-xs text-emerald-700"
+                        )
 
                 recent_container = ui.column().classes("w-full gap-2")
 

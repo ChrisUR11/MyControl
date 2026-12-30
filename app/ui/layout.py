@@ -1,4 +1,4 @@
-"""Layout responsivo (Web + Móvil PWA) con soporte de tema claro/oscuro y color de acento."""
+"""Layout responsivo (Web + Móvil PWA) con soporte completo de Modo Oscuro y cierre móvil."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from typing import Iterator
 from nicegui import ui
 
 from app.config import APP_NAME
-from app.services.preferences_service import load_user_preferences
+from app.services.preferences_service import (
+    load_user_preferences,
+    save_profile_and_appearance,
+)
 from app.ui.session import (
     clear_user_session,
     get_cached_preferences,
@@ -40,10 +43,10 @@ MOBILE_NAV_ITEMS: list[tuple[str, str, str]] = [
 def setup_pwa_head(
     accent_hex: str = "#059669",
     dark_mode: bool = False,
-) -> None:
-    """Agrega colores personalizados, soporte de modo oscuro, metadatos PWA y Service Worker."""
+) -> ui.dark_mode:
+    """Configura colores, modo oscuro integral, metadatos PWA y Service Worker."""
     ui.colors(primary=accent_hex, positive="#059669", negative="#e11d48")
-    ui.dark_mode(value=dark_mode)
+    dark_ctrl = ui.dark_mode(value=dark_mode)
     ui.add_head_html(
         f"""
         <link rel="manifest" href="/static/manifest.json" />
@@ -67,31 +70,45 @@ def setup_pwa_head(
           }}
           body {{
             background-color: #f8fafc;
+            color: #0f172a;
+          }}
+          .mc-surface {{
+            background-color: #ffffff;
+          }}
+          .mc-surface-muted {{
+            background-color: #f8fafc;
           }}
           .mc-nav-active {{
-            background-color: color-mix(in srgb, var(--mc-accent) 13%, transparent) !important;
+            background-color: color-mix(in srgb, var(--mc-accent) 15%, transparent) !important;
             color: var(--mc-accent) !important;
             font-weight: 600;
           }}
-          /* Adaptación limpia y legible para Modo Oscuro */
+
+          /* === Modo Oscuro Integral (tarjetas, menú lateral, barra móvil, campos e insignias) === */
           body.body--dark {{
             background-color: #0b1120 !important;
             color: #e2e8f0 !important;
           }}
+          body.body--dark .mc-surface,
           body.body--dark .q-drawer,
+          body.body--dark .q-drawer__content,
           body.body--dark .q-footer,
           body.body--dark .q-card,
-          body.body--dark .bg-white {{
+          body.body--dark .q-menu {{
+            background: #111827 !important;
             background-color: #111827 !important;
             border-color: #1f2937 !important;
             color: #f1f5f9 !important;
           }}
+          body.body--dark .mc-surface-muted,
           body.body--dark .bg-slate-50,
           body.body--dark .bg-slate-100 {{
             background-color: #1e293b !important;
           }}
           body.body--dark .border-slate-100,
-          body.body--dark .border-slate-200 {{
+          body.body--dark .border-slate-200,
+          body.body--dark .border-slate-200\\/80,
+          body.body--dark .q-drawer--bordered {{
             border-color: #1f2937 !important;
           }}
           body.body--dark .text-slate-900,
@@ -102,15 +119,67 @@ def setup_pwa_head(
           body.body--dark .text-slate-600 {{
             color: #cbd5e1 !important;
           }}
-          body.body--dark .text-slate-500 {{
+          body.body--dark .text-slate-500,
+          body.body--dark .text-slate-400 {{
             color: #94a3b8 !important;
           }}
           body.body--dark .hover\\:bg-slate-100:hover {{
             background-color: #1e293b !important;
           }}
+          body.body--dark .hover\\:bg-rose-50:hover {{
+            background-color: rgba(244, 63, 94, 0.14) !important;
+          }}
+
+          /* Campos Quasar (inputs y selects) legibles en modo oscuro */
+          body.body--dark .q-field__native,
+          body.body--dark .q-field__prefix,
+          body.body--dark .q-field__suffix,
+          body.body--dark .q-field__input {{
+            color: #f8fafc !important;
+          }}
+          body.body--dark .q-field__label {{
+            color: #94a3b8 !important;
+          }}
+          body.body--dark .q-field--outlined .q-field__control:before {{
+            border-color: #334155 !important;
+          }}
+
+          /* Fondos suaves semánticos (verde, rosa y ámbar) adaptados a modo oscuro */
+          body.body--dark .bg-emerald-50,
+          body.body--dark .bg-emerald-100 {{
+            background-color: rgba(16, 185, 129, 0.15) !important;
+            border-color: rgba(16, 185, 129, 0.32) !important;
+          }}
+          body.body--dark .text-emerald-700,
+          body.body--dark .text-emerald-800,
+          body.body--dark .text-emerald-900 {{
+            color: #34d399 !important;
+          }}
+          body.body--dark .bg-rose-50,
+          body.body--dark .bg-rose-100 {{
+            background-color: rgba(244, 63, 94, 0.15) !important;
+            border-color: rgba(244, 63, 94, 0.32) !important;
+          }}
+          body.body--dark .text-rose-600,
+          body.body--dark .text-rose-700,
+          body.body--dark .text-rose-800,
+          body.body--dark .text-rose-900 {{
+            color: #fb7185 !important;
+          }}
+          body.body--dark .bg-amber-50,
+          body.body--dark .bg-amber-100 {{
+            background-color: rgba(245, 158, 11, 0.15) !important;
+            border-color: rgba(245, 158, 11, 0.32) !important;
+          }}
+          body.body--dark .text-amber-700,
+          body.body--dark .text-amber-800,
+          body.body--dark .text-amber-900 {{
+            color: #fbbf24 !important;
+          }}
         </style>
         """
     )
+    return dark_ctrl
 
 
 def _handle_logout() -> None:
@@ -128,14 +197,17 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
     """Envuelve el contenido de cada página con el cascarón visual común."""
     user = get_current_user()
     prefs = get_cached_preferences()
-    setup_pwa_head(accent_hex=prefs.accent_hex, dark_mode=prefs.dark_mode)
+    dark_ctrl = setup_pwa_head(
+        accent_hex=prefs.accent_hex,
+        dark_mode=prefs.dark_mode,
+    )
 
-    # Si la sesión venía abierta desde antes y aún no tenía preferencias en caché, las sincroniza
     if user is not None and not has_cached_preferences():
         async def _warm_prefs() -> None:
             res = await load_user_preferences(user.uid)
             if res.ok and res.data is not None:
                 save_cached_preferences(res.data)
+                dark_ctrl.set_value(res.data.dark_mode)
 
         ui.timer(0.05, _warm_prefs, once=True)
 
@@ -143,9 +215,23 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
     user_email = user.email if user else ""
     user_initial = user_name[0].upper() if user_name else "M"
 
-    with ui.left_drawer(value=True, bordered=True).props("breakpoint=1024").classes(
-        "bg-white w-64 px-3 py-4 flex flex-col justify-between"
+    # value=None: abierto fijo en compu (>=1024px) y cerrado automático en celular (<1024px)
+    with ui.left_drawer(value=None, bordered=True).props("breakpoint=1024").classes(
+        "mc-surface w-64 px-3 py-4 flex flex-col justify-between"
     ) as drawer:
+
+        async def _navigate_from_drawer(target_path: str) -> None:
+            try:
+                is_mobile = await ui.run_javascript(
+                    "window.innerWidth < 1024", timeout=1.0
+                )
+            except Exception:
+                is_mobile = True
+            if is_mobile:
+                drawer.hide()
+            if target_path != active_path:
+                ui.navigate.to(target_path)
+
         with ui.column().classes("w-full gap-0"):
             with ui.row().classes(
                 "items-center gap-2 px-2 pb-4 mb-2 border-b border-slate-100 w-full"
@@ -169,7 +255,7 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
                         )
                     )
                     with ui.button(
-                        on_click=lambda p=path: ui.navigate.to(p),
+                        on_click=lambda p=path: _navigate_from_drawer(p),
                     ).props("flat no-caps align=left").classes(btn_classes):
                         ui.icon(icon, size="xs").classes("mr-3")
                         ui.label(label)
@@ -198,6 +284,26 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
                 ui.icon("logout", size="xs").classes("mr-3")
                 ui.label("Cerrar sesión")
 
+    async def _toggle_quick_theme() -> None:
+        current_prefs = get_cached_preferences()
+        new_dark = not bool(dark_ctrl.value)
+        dark_ctrl.set_value(new_dark)
+        theme_btn.props(f"icon={'light_mode' if new_dark else 'dark_mode'}")
+        current_prefs.dark_mode = new_dark
+        if user is not None and not current_prefs.display_name:
+            current_prefs.display_name = user.name
+        save_cached_preferences(current_prefs)
+        if user is not None:
+            await save_profile_and_appearance(
+                user.uid,
+                display_name=current_prefs.display_name or user.name,
+                dark_mode=new_dark,
+                accent_key=current_prefs.accent_key,
+            )
+        # Si la página tiene gráficos interactivos, recarga suave para ajustar sus ejes
+        if active_path in ("/tendencias", "/predicciones", "/personalizacion"):
+            ui.navigate.to(active_path)
+
     with ui.header().classes(
         "items-center justify-between bg-slate-900 text-white px-4 h-14 shadow-sm"
     ):
@@ -208,8 +314,16 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
             ).props("flat round dense color=white")
             ui.label(page_title).classes("text-base font-semibold")
 
-        with ui.row().classes("items-center gap-1.5"):
-            ui.badge("CRC ₡", color="primary").classes("text-xs font-medium")
+        with ui.row().classes("items-center gap-1"):
+            ui.badge("CRC ₡", color="primary").classes("text-xs font-medium mr-1")
+            theme_btn = (
+                ui.button(
+                    icon="light_mode" if prefs.dark_mode else "dark_mode",
+                    on_click=_toggle_quick_theme,
+                )
+                .props("flat round dense color=white")
+                .tooltip("Cambiar modo claro / oscuro")
+            )
             ui.button(
                 icon="tune",
                 on_click=lambda: ui.navigate.to("/personalizacion"),
@@ -225,7 +339,7 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
 
     # Barra de navegación inferior exclusiva para celular / tablet angosta
     with ui.footer().classes(
-        "md:hidden bg-white border-t border-slate-200 px-1 py-1.5 shadow-lg"
+        "md:hidden mc-surface border-t border-slate-200 px-1 py-1.5 shadow-lg"
     ):
         with ui.row().classes("w-full items-center justify-around no-wrap gap-0"):
             for label, path, icon in MOBILE_NAV_ITEMS:

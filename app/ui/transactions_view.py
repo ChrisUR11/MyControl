@@ -29,6 +29,7 @@ from app.utils.dates import (
     shift_month_key,
     today_iso,
 )
+from app.utils.export_csv import build_transactions_csv_bytes
 from app.utils.formatting import format_crc
 
 
@@ -271,6 +272,20 @@ def render_transactions_section(
         )
         delete_dialog.open()
 
+    def handle_export_csv() -> None:
+        items: list[Transaction] = state["items"]
+        if not items:
+            ui.notify(
+                f"No hay {plural} en este mes para exportar.",
+                type="warning",
+                position="top",
+            )
+            return
+        csv_bytes = build_transactions_csv_bytes(items)
+        filename = f"mycontrol_{plural}_{state['month_key']}.csv"
+        ui.download(csv_bytes, filename)
+        ui.notify("Descargando tu archivo para Excel...", type="positive", position="top")
+
     # --- Encabezado de la sección ---
     with ui.row().classes("w-full items-center justify-between gap-3 flex-wrap"):
         with ui.column().classes("gap-0.5"):
@@ -283,13 +298,31 @@ def render_transactions_section(
                 else "Lleva el control claro de en qué usas tu dinero día a día."
             ).classes("text-sm text-slate-500")
 
-        ui.button(
-            "Nueva entrada" if is_income else "Nuevo gasto",
-            icon="add",
-            on_click=open_create_dialog,
-        ).props(f"unelevated no-caps color={btn_prop_color}").classes(
-            "text-white rounded-xl px-4 py-2 font-semibold shadow-sm"
-        )
+        with ui.row().classes("items-center gap-2 flex-wrap"):
+            if not is_income:
+                ui.button(
+                    "Gastos fijos",
+                    icon="event_repeat",
+                    on_click=lambda: ui.navigate.to("/gastos-fijos"),
+                ).props("outline no-caps").classes(
+                    "text-slate-700 rounded-xl px-3 py-2 text-sm"
+                )
+
+            ui.button(
+                "Exportar Excel",
+                icon="download",
+                on_click=handle_export_csv,
+            ).props("outline no-caps").classes(
+                "text-slate-700 rounded-xl px-3 py-2 text-sm"
+            )
+
+            ui.button(
+                "Nueva entrada" if is_income else "Nuevo gasto",
+                icon="add",
+                on_click=open_create_dialog,
+            ).props(f"unelevated no-caps color={btn_prop_color}").classes(
+                "text-white rounded-xl px-4 py-2 font-semibold shadow-sm"
+            )
 
     # --- Tarjeta de selector de mes + total mensual ---
     with ui.card().classes(
@@ -350,7 +383,7 @@ def render_transactions_section(
                 placeholder=f"Buscar {singular} por nota, categoría o medio de pago..."
             )
             .props("outlined dense clearable")
-            .classes("sm:col-span-7 w-full bg-white rounded-xl")
+            .classes("sm:col-span-7 w-full mc-surface rounded-xl")
         )
         with search_input.add_slot("prepend"):
             ui.icon("search", size="xs").classes("text-slate-400")
@@ -363,7 +396,7 @@ def render_transactions_section(
                 label="Filtrar por categoría",
             )
             .props("outlined dense")
-            .classes("sm:col-span-5 w-full bg-white rounded-xl")
+            .classes("sm:col-span-5 w-full mc-surface rounded-xl")
         )
 
     # --- Contenedor dinámico de la lista ---
@@ -468,6 +501,29 @@ def render_transactions_section(
                         "flat dense no-caps"
                     ).classes("text-emerald-700")
                 return
+
+            is_filtering = bool(query) or selected_cat != "Todas las categorías"
+            if is_filtering:
+                filtered_sum = sum(t.amount for t in filtered)
+                f_word = singular if len(filtered) == 1 else plural
+
+                def clear_active_filters() -> None:
+                    search_input.set_value("")
+                    category_filter.set_value("Todas las categorías")
+                    render_list()
+
+                with ui.row().classes(
+                    "w-full items-center justify-between gap-2 rounded-xl "
+                    "mc-surface-muted border border-slate-200 px-3.5 py-2"
+                ):
+                    ui.label(
+                        f"Mostrando {len(filtered)} {f_word} · Subtotal filtrado: {format_crc(filtered_sum)}"
+                    ).classes("text-xs sm:text-sm font-semibold text-slate-700")
+                    ui.button(
+                        "Quitar filtro",
+                        icon="close",
+                        on_click=clear_active_filters,
+                    ).props("flat dense no-caps size=sm").classes("text-slate-500")
 
             for tx in filtered:
                 _render_transaction_card(
