@@ -153,7 +153,7 @@ def app_layout(page_title: str, active_path: str) -> Iterator[None]:
             ui.label(page_title).classes("text-base font-semibold")
 
         with ui.row().classes("items-center gap-2"):
-            ui.badge("CRC ₡", color="emerald-7").classes("text-xs font-medium")
+            ui.badge("CRC ₡", color="positive").classes("text-xs font-medium")
             ui.button(
                 icon="logout",
                 on_click=_handle_logout,
