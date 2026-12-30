@@ -14,9 +14,14 @@ from app.services.auth_service import (
     register_user,
     send_password_reset,
 )
+from app.services.preferences_service import load_user_preferences
 from app.ui.layout import setup_pwa_head
 from app.ui.loading import LoadingOverlay, run_with_loading
-from app.ui.session import get_current_user, save_user_session
+from app.ui.session import (
+    get_current_user,
+    save_cached_preferences,
+    save_user_session,
+)
 
 
 def register_auth_page() -> None:
@@ -170,9 +175,14 @@ def register_auth_page() -> None:
                                     loading_state["keep"] = True
                                     loading_overlay.update_message(
                                         "¡Listo! Abriendo tus finanzas...",
-                                        "Cargando tu resumen",
+                                        "Cargando tus preferencias",
                                     )
                                     save_user_session(result.user)
+                                    prefs_res = await load_user_preferences(
+                                        result.user.uid
+                                    )
+                                    if prefs_res.ok and prefs_res.data is not None:
+                                        save_cached_preferences(prefs_res.data)
                                     ui.notify(result.message, type="positive", position="top")
                                     ui.navigate.to("/")
                                 else:
@@ -263,6 +273,14 @@ def register_auth_page() -> None:
                                                 "Preparando tu panel",
                                             )
                                             save_user_session(result.user)
+                                            prefs_res = await load_user_preferences(
+                                                result.user.uid
+                                            )
+                                            if (
+                                                prefs_res.ok
+                                                and prefs_res.data is not None
+                                            ):
+                                                save_cached_preferences(prefs_res.data)
                                             ui.notify(
                                                 result.message,
                                                 type="positive",

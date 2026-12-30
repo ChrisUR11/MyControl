@@ -8,10 +8,14 @@ from fastapi.responses import RedirectResponse
 from nicegui import ui
 
 from app.services.analytics_service import TrendsReport, build_trends_report
-from app.services.categories import get_category_icon
+from app.services.preferences_service import resolve_category_icon
 from app.services.transaction_service import list_multi_month_transactions
 from app.ui.layout import app_layout
-from app.ui.session import get_current_user, redirect_if_unauthenticated
+from app.ui.session import (
+    get_cached_preferences,
+    get_current_user,
+    redirect_if_unauthenticated,
+)
 from app.utils.dates import (
     current_month_key,
     format_month_label,
@@ -340,7 +344,11 @@ def _draw_trends_report(report: TrendsReport) -> None:
                                         "w-2.5 h-2.5 rounded-full shrink-0"
                                     ).style(f"background-color: {dot_color}")
                                     ui.icon(
-                                        get_category_icon("expense", cat.category),
+                                        resolve_category_icon(
+                                            "expense",
+                                            cat.category,
+                                            get_cached_preferences(),
+                                        ),
                                         size="xs",
                                     ).classes("text-slate-500 shrink-0")
                                     ui.label(cat.category).classes(

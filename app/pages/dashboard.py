@@ -8,11 +8,15 @@ from typing import Any, Optional
 from fastapi.responses import RedirectResponse
 from nicegui import ui
 
-from app.services.categories import get_category_icon
 from app.services.fixed_expense_service import (
     FixedExpenseMonthStatus,
     build_fixed_month_report,
     list_fixed_expenses,
+)
+from app.services.preferences_service import (
+    UserPreferences,
+    load_user_preferences,
+    resolve_category_icon,
 )
 from app.services.transaction_service import (
     Transaction,
@@ -20,7 +24,12 @@ from app.services.transaction_service import (
     summarize_month,
 )
 from app.ui.layout import app_layout
-from app.ui.session import get_current_user, redirect_if_unauthenticated
+from app.ui.session import (
+    get_cached_preferences,
+    get_current_user,
+    redirect_if_unauthenticated,
+    save_cached_preferences,
+)
 from app.utils.dates import (
     current_month_key,
     format_month_label,
@@ -49,6 +58,7 @@ def register_dashboard_page() -> None:
             "error": "",
             "transactions": [],
             "fixed_items": [],
+            "prefs": get_cached_preferences(),
         }
 
         with app_layout("Inicio", "/"):
@@ -146,6 +156,23 @@ def register_dashboard_page() -> None:
                         on_click=lambda: ui.navigate.to("/gastos-fijos"),
                     ).props("outline no-caps").classes("text-slate-700 rounded-xl")
 
+            # Metas y presupuesto mensual (configurados en Personalización)
+            goals_card = ui.card().classes(
+                "w-full rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-5 gap-3"
+            )
+            with goals_card:
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon("flag", size="xs", color="primary")
+                        ui.label("Tus metas del mes").classes(
+                            "text-base font-semibold text-slate-800"
+                        )
+                    ui.button(
+                        "Personalizar",
+                        on_click=lambda: ui.navigate.to("/personalizacion"),
+                    ).props("flat dense no-caps").classes("text-xs text-emerald-700")
+                goals_container = ui.column().classes("w-full gap-3")
+
             # Resumen de Gastos fijos del mes
             with ui.card().classes(
                 "w-full rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-5 gap-3"
@@ -207,6 +234,76 @@ def register_dashboard_page() -> None:
                     add="text-slate-900",
                 )
                 balance_sub_lbl.set_text("Sin diferencia por ahora")
+
+            # Actualizar bloque de metas mensuales
+            prefs: UserPreferences = state["prefs"]
+            goals_container.clear()
+            with goals_container:
+                if prefs.monthly_budget <= 0 and prefs.monthly_savings_goal <= 0:
+                    ui.label(
+                        "Puedes definir un tope mensual de gastos o una meta de ahorro en la sección de Personalización."
+                    ).classes("text-sm text-slate-500")
+                else:
+                    if prefs.monthly_budget > 0:
+                        used_ratio = summary.total_expense / prefs.monthly_budget
+                        pct_txt = f"{min(999.0, used_ratio * 100.0):.0f}%"
+                        if used_ratio > 1.0:
+                            bar_col = "negative"
+                            b_note = f"Superaste tu tope por {format_crc(summary.total_expense - prefs.monthly_budget)}"
+                        elif used_ratio >= 0.8:
+                            bar_col = "warning"
+                            b_note = f"Te quedan {format_crc(prefs.monthly_budget - summary.total_expense)} dentro de tu tope"
+                        else:
+                            bar_col = "positive"
+                            b_note = f"Te quedan {format_crc(prefs.monthly_budget - summary.total_expense)} disponibles en tu tope"
+
+                        with ui.column().classes("w-full gap-1"):
+                            with ui.row().classes(
+                                "w-full items-center justify-between text-sm"
+                            ):
+                                ui.label("Tope mensual de gastos").classes(
+                                    "font-semibold text-slate-800"
+                                )
+                                ui.label(
+                                    f"{format_crc(summary.total_expense)} de {format_crc(prefs.monthly_budget)} ({pct_txt})"
+                                ).classes("font-bold text-slate-700")
+                            ui.linear_progress(
+                                value=min(1.0, max(0.0, used_ratio)),
+                                show_value=False,
+                            ).props(
+                                f"rounded size=8px color={bar_col} track-color=grey-3"
+                            )
+                            ui.label(b_note).classes("text-xs text-slate-500")
+
+                    if prefs.monthly_savings_goal > 0:
+                        current_saved = max(0.0, summary.balance)
+                        goal_ratio = current_saved / prefs.monthly_savings_goal
+                        goal_pct = f"{min(999.0, goal_ratio * 100.0):.0f}%"
+                        if summary.balance >= prefs.monthly_savings_goal:
+                            g_note = "¡Excelente! Tu disponible actual cubre tu meta de ahorro del mes."
+                        else:
+                            faltante = prefs.monthly_savings_goal - max(
+                                0.0, summary.balance
+                            )
+                            g_note = f"Te faltan {format_crc(faltante)} disponibles para alcanzar tu meta."
+
+                        with ui.column().classes("w-full gap-1"):
+                            with ui.row().classes(
+                                "w-full items-center justify-between text-sm"
+                            ):
+                                ui.label("Meta mensual de ahorro").classes(
+                                    "font-semibold text-slate-800"
+                                )
+                                ui.label(
+                                    f"{format_crc(current_saved)} de {format_crc(prefs.monthly_savings_goal)} ({goal_pct})"
+                                ).classes("font-bold text-slate-700")
+                            ui.linear_progress(
+                                value=min(1.0, max(0.0, goal_ratio)),
+                                show_value=False,
+                            ).props(
+                                "rounded size=8px color=primary track-color=grey-3"
+                            )
+                            ui.label(g_note).classes("text-xs text-slate-500")
 
             # Actualizar bloque de gastos fijos
             fixed_statuses, fixed_overview = build_fixed_month_report(
@@ -317,7 +414,9 @@ def register_dashboard_page() -> None:
                                 f"w-9 h-9 rounded-xl {bg_cls} flex items-center justify-center shrink-0"
                             ):
                                 ui.icon(
-                                    get_category_icon(tx.kind, tx.category),
+                                    resolve_category_icon(
+                                        tx.kind, tx.category, state["prefs"]
+                                    ),
                                     size="xs",
                                 ).classes(ic_cls)
                             with ui.column().classes("gap-0 min-w-0 flex-1"):
@@ -339,9 +438,10 @@ def register_dashboard_page() -> None:
             state["loading"] = True
             state["error"] = ""
             refresh_dashboard_ui()
-            tx_res, fixed_res = await asyncio.gather(
+            tx_res, fixed_res, prefs_res = await asyncio.gather(
                 list_month_transactions(user.uid, state["month_key"]),
                 list_fixed_expenses(user.uid),
+                load_user_preferences(user.uid),
             )
             state["loading"] = False
             if tx_res.ok and tx_res.data is not None:
@@ -352,6 +452,10 @@ def register_dashboard_page() -> None:
 
             if fixed_res.ok and fixed_res.data is not None:
                 state["fixed_items"] = fixed_res.data
+
+            if prefs_res.ok and prefs_res.data is not None:
+                state["prefs"] = prefs_res.data
+                save_cached_preferences(prefs_res.data)
             refresh_dashboard_ui()
 
         refresh_dashboard_ui()

@@ -8,10 +8,11 @@ from typing import Any, Optional
 from fastapi.responses import RedirectResponse
 from nicegui import ui
 
-from app.services.categories import (
-    EXPENSE_CATEGORIES,
-    PAYMENT_METHODS,
-    get_category_icon,
+from app.services.categories import PAYMENT_METHODS
+from app.services.preferences_service import (
+    UserPreferences,
+    merge_categories,
+    resolve_category_icon,
 )
 from app.services.fixed_expense_service import (
     FixedExpense,
@@ -28,7 +29,11 @@ from app.services.fixed_expense_service import (
 from app.services.transaction_service import list_month_transactions
 from app.ui.layout import app_layout
 from app.ui.loading import run_with_loading
-from app.ui.session import get_current_user, redirect_if_unauthenticated
+from app.ui.session import (
+    get_cached_preferences,
+    get_current_user,
+    redirect_if_unauthenticated,
+)
 from app.utils.dates import (
     current_month_key,
     format_month_label,
@@ -52,7 +57,8 @@ def register_fixed_expenses_page() -> None:
         assert user is not None
         uid = user.uid
 
-        categories = [c.name for c in EXPENSE_CATEGORIES]
+        prefs = get_cached_preferences()
+        categories = [c.name for c in merge_categories("expense", prefs)]
 
         state: dict[str, Any] = {
             "month_key": current_month_key(),
@@ -638,6 +644,7 @@ def register_fixed_expenses_page() -> None:
                 for st in statuses:
                     _render_fixed_card(
                         st=st,
+                        prefs=prefs,
                         on_pay=open_pay_dialog,
                         on_undo=open_undo_dialog,
                         on_edit=open_edit_dialog,
@@ -710,6 +717,7 @@ def _small_kpi(
 def _render_fixed_card(
     *,
     st: FixedExpenseMonthStatus,
+    prefs: UserPreferences,
     on_pay: Any,
     on_undo: Any,
     on_edit: Any,
@@ -717,7 +725,7 @@ def _render_fixed_card(
     on_delete: Any,
 ) -> None:
     item = st.item
-    icon_name = get_category_icon("expense", item.category)
+    icon_name = resolve_category_icon("expense", item.category, prefs)
 
     badge_styles: dict[str, tuple[str, str]] = {
         "paid": ("bg-emerald-100 text-emerald-800", "check_circle"),

@@ -118,9 +118,10 @@ def _validate_transaction_inputs(
         return None, amount_err
 
     clean_category = (category or "").strip()
-    valid_categories = {c.name for c in get_categories_for_kind(kind)}
-    if not clean_category or clean_category not in valid_categories:
+    if not clean_category:
         return None, "Por favor elige una categoría de la lista."
+    if len(clean_category) > 50:
+        return None, "El nombre de la categoría es demasiado largo."
 
     clean_method = (payment_method or "").strip() or PAYMENT_METHODS[0]
     if clean_method not in PAYMENT_METHODS:
