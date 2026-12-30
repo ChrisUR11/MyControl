@@ -50,6 +50,7 @@ class Transaction:
     tx_date: str  # 'YYYY-MM-DD'
     month_key: str  # 'YYYY-MM'
     created_iso: str = ""
+    fixed_expense_id: str = ""
 
 
 @dataclass(slots=True)
@@ -165,6 +166,7 @@ def _doc_to_transaction(doc_id: str, data: dict[str, Any]) -> Transaction:
         tx_date=tx_date,
         month_key=month_key,
         created_iso=str(data.get("created_iso") or ""),
+        fixed_expense_id=str(data.get("fixed_expense_id") or ""),
     )
 
 
@@ -231,6 +233,7 @@ async def create_transaction(
     description: str,
     payment_method: str,
     tx_date: str,
+    fixed_expense_id: str = "",
 ) -> ServiceResult[Transaction]:
     """Valida y registra un nuevo gasto o entrada."""
     if not uid:
@@ -246,6 +249,9 @@ async def create_transaction(
     )
     if err or payload is None:
         return ServiceResult(False, err or _GENERIC_SAVE_ERROR)
+
+    if fixed_expense_id:
+        payload["fixed_expense_id"] = fixed_expense_id.strip()
 
     try:
         tx = await asyncio.to_thread(_create_tx_sync, uid, payload)
