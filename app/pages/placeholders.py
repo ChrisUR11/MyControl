@@ -1,4 +1,4 @@
-"""Rutas base para las secciones que completaremos en las próximas etapas.
+"""Rutas base para las secciones que completaremos en la próxima etapa.
 
 Todas las rutas están protegidas por inicio de sesión y usan lenguaje
 claro y cotidiano (sin términos técnicos).
@@ -15,18 +15,6 @@ from app.ui.layout import app_layout
 from app.ui.session import redirect_if_unauthenticated
 
 SECTIONS: list[tuple[str, str, str, str]] = [
-    (
-        "/tendencias",
-        "Tendencias",
-        "bar_chart",
-        "Aquí verás gráficos claros para entender en qué se va tu dinero mes a mes.",
-    ),
-    (
-        "/predicciones",
-        "Predicciones",
-        "auto_graph",
-        "Aquí verás una estimación de cuánto gastarás y cuánto podrás ahorrar al cierre del mes.",
-    ),
     (
         "/personalizacion",
         "Personalización",
