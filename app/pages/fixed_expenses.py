@@ -9,6 +9,11 @@ from fastapi.responses import RedirectResponse
 from nicegui import ui
 
 from app.services.categories import PAYMENT_METHODS
+from app.services.exchange_rate_service import (
+    ExchangeRateQuote,
+    get_cached_usd_rate,
+    get_hacienda_usd_rate,
+)
 from app.services.preferences_service import (
     UserPreferences,
     merge_categories,
@@ -26,7 +31,10 @@ from app.services.fixed_expense_service import (
     undo_fixed_payment,
     update_fixed_expense,
 )
-from app.services.transaction_service import list_month_transactions
+from app.services.transaction_service import (
+    list_month_transactions,
+    parse_money_amount,
+)
 from app.ui.layout import app_layout
 from app.ui.loading import run_with_loading
 from app.ui.session import (
@@ -41,7 +49,7 @@ from app.utils.dates import (
     shift_month_key,
     today_iso,
 )
-from app.utils.formatting import format_crc
+from app.utils.formatting import format_crc, format_usd
 
 
 def register_fixed_expenses_page() -> None:
@@ -70,6 +78,7 @@ def register_fixed_expenses_page() -> None:
             "paying_status": None,
             "deleting_item": None,
             "undoing_status": None,
+            "usd_quote": get_cached_usd_rate(),
         }
 
         with app_layout("Gastos fijos", "/gastos-fijos"):
@@ -77,9 +86,14 @@ def register_fixed_expenses_page() -> None:
             with ui.dialog() as form_dialog, ui.card().classes(
                 "w-full max-w-md rounded-2xl p-6 gap-3"
             ):
-                form_title = ui.label("Nuevo gasto fijo").classes(
-                    "text-lg font-bold text-slate-900"
-                )
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    form_title = ui.label("Nuevo gasto fijo").classes(
+                        "text-lg font-bold text-slate-900"
+                    )
+                    fixed_curr_toggle = ui.toggle(
+                        {"CRC": "₡ Colones", "USD": "$ Dólares"},
+                        value="CRC",
+                    ).props("no-caps dense unelevated color=primary toggle-color=primary")
                 form_err_box = ui.row().classes(
                     "w-full items-center gap-2 rounded-xl px-3 py-2 text-sm "
                     "bg-rose-50 text-rose-700 border border-rose-200 hidden"
@@ -109,6 +123,9 @@ def register_fixed_expenses_page() -> None:
                         .props("outlined type=number min=1 max=31")
                         .classes("sm:col-span-5 w-full")
                     )
+                fixed_usd_hint = ui.label("").classes(
+                    "text-xs text-emerald-700 font-medium hidden"
+                )
                 with ui.element("div").classes(
                     "w-full grid grid-cols-1 sm:grid-cols-2 gap-3"
                 ):
@@ -141,12 +158,50 @@ def register_fixed_expenses_page() -> None:
                     .classes("w-full")
                 )
 
+                def update_fixed_curr_ui() -> None:
+                    is_usd = str(fixed_curr_toggle.value or "CRC") == "USD"
+                    if not is_usd:
+                        amount_input.props('prefix=₡ placeholder="Ej. 18500"')
+                        fixed_usd_hint.classes(add="hidden")
+                        return
+
+                    amount_input.props('prefix=$ placeholder="Ej. 1.00 o 9.99"')
+                    fixed_usd_hint.classes(remove="hidden")
+                    q: Optional[ExchangeRateQuote] = state["usd_quote"]
+                    if q is None:
+                        fixed_usd_hint.set_text(
+                            "Se convertirá automáticamente según el tipo de cambio oficial de Hacienda."
+                        )
+                    else:
+                        val, err = parse_money_amount(amount_input.value, "USD")
+                        if err is None and val is not None:
+                            fixed_usd_hint.set_text(
+                                f"Equivalente hoy en Hacienda (Venta ₡{q.sell:,.2f}): {format_crc(val * q.sell)}"
+                            )
+                        else:
+                            fixed_usd_hint.set_text(
+                                f"Tipo de cambio Venta Hacienda hoy: ₡{q.sell:,.2f} por cada $1"
+                            )
+
+                async def on_fixed_curr_change(_: Any = None) -> None:
+                    update_fixed_curr_ui()
+                    if str(fixed_curr_toggle.value or "CRC") == "USD" and state["usd_quote"] is None:
+                        q = await get_hacienda_usd_rate()
+                        if q is not None:
+                            state["usd_quote"] = q
+                            update_fixed_curr_ui()
+
+                fixed_curr_toggle.on_value_change(on_fixed_curr_change)
+                amount_input.on_value_change(lambda _: update_fixed_curr_ui())
+
                 def open_create_dialog() -> None:
                     state["editing_item"] = None
                     form_title.set_text("Nuevo gasto fijo")
                     save_fixed_btn.set_text("Guardar gasto fijo")
                     name_input.set_value("")
+                    fixed_curr_toggle.set_value("CRC")
                     amount_input.set_value("")
+                    update_fixed_curr_ui()
                     due_day_input.set_value("15")
                     cat_select.set_value(
                         "Vivienda y servicios"
@@ -163,12 +218,16 @@ def register_fixed_expenses_page() -> None:
                     form_title.set_text("Editar gasto fijo")
                     save_fixed_btn.set_text("Guardar cambios")
                     name_input.set_value(item.name)
+                    is_usd = item.currency == "USD" and item.original_amount > 0
+                    fixed_curr_toggle.set_value("USD" if is_usd else "CRC")
+                    base_amt = item.original_amount if is_usd else item.amount
                     amt_str = (
-                        f"{int(item.amount)}"
-                        if item.amount.is_integer()
-                        else f"{item.amount:.2f}"
+                        f"{base_amt:.2f}"
+                        if is_usd or not float(base_amt).is_integer()
+                        else f"{int(base_amt)}"
                     )
                     amount_input.set_value(amt_str)
+                    update_fixed_curr_ui()
                     due_day_input.set_value(str(item.due_day))
                     cat_select.set_value(
                         item.category
@@ -187,6 +246,7 @@ def register_fixed_expenses_page() -> None:
                 async def handle_save_fixed() -> None:
                     form_err_box.classes(add="hidden")
                     editing: Optional[FixedExpense] = state["editing_item"]
+                    sel_curr = str(fixed_curr_toggle.value or "CRC")
                     idle_txt = (
                         "Guardar cambios" if editing else "Guardar gasto fijo"
                     )
@@ -207,6 +267,7 @@ def register_fixed_expenses_page() -> None:
                                 due_day_raw=due_day_input.value,
                                 notes=notes_input.value or "",
                                 active=editing.active,
+                                currency=sel_curr,
                             )
                         else:
                             res = await create_fixed_expense(
@@ -218,6 +279,7 @@ def register_fixed_expenses_page() -> None:
                                 due_day_raw=due_day_input.value,
                                 notes=notes_input.value or "",
                                 active=True,
+                                currency=sel_curr,
                             )
 
                         if not res.ok:
@@ -243,9 +305,14 @@ def register_fixed_expenses_page() -> None:
             with ui.dialog() as pay_dialog, ui.card().classes(
                 "w-full max-w-md rounded-2xl p-6 gap-3"
             ):
-                pay_title = ui.label("Registrar pago").classes(
-                    "text-lg font-bold text-slate-900"
-                )
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    pay_title = ui.label("Registrar pago").classes(
+                        "text-lg font-bold text-slate-900"
+                    )
+                    pay_curr_toggle = ui.toggle(
+                        {"CRC": "₡ Colones", "USD": "$ Dólares"},
+                        value="CRC",
+                    ).props("no-caps dense unelevated color=primary toggle-color=primary")
                 ui.label(
                     "Al confirmar, este pago se sumará automáticamente a tus gastos del mes."
                 ).classes("text-xs text-slate-500")
@@ -262,6 +329,9 @@ def register_fixed_expenses_page() -> None:
                     ui.input("Monto pagado", placeholder="Ej. 18500")
                     .props("outlined prefix=₡ inputmode=decimal")
                     .classes("w-full")
+                )
+                pay_usd_hint = ui.label("").classes(
+                    "text-xs text-emerald-700 font-medium hidden"
                 )
                 with ui.element("div").classes(
                     "w-full grid grid-cols-1 sm:grid-cols-2 gap-3"
@@ -289,21 +359,53 @@ def register_fixed_expenses_page() -> None:
                     .classes("w-full")
                 )
 
+                def update_pay_curr_ui() -> None:
+                    is_usd = str(pay_curr_toggle.value or "CRC") == "USD"
+                    if not is_usd:
+                        pay_amount_input.props('prefix=₡ placeholder="Ej. 18500"')
+                        pay_usd_hint.classes(add="hidden")
+                        return
+                    pay_amount_input.props('prefix=$ placeholder="Ej. 1.00"')
+                    pay_usd_hint.classes(remove="hidden")
+                    q: Optional[ExchangeRateQuote] = state["usd_quote"]
+                    if q is None:
+                        pay_usd_hint.set_text(
+                            "Se convertirá con el tipo de cambio Venta de Hacienda al confirmar."
+                        )
+                    else:
+                        val, err = parse_money_amount(pay_amount_input.value, "USD")
+                        if err is None and val is not None:
+                            pay_usd_hint.set_text(
+                                f"Se registrará como {format_crc(val * q.sell)} (Venta Hacienda ₡{q.sell:,.2f})"
+                            )
+                        else:
+                            pay_usd_hint.set_text(
+                                f"Venta Hacienda hoy: ₡{q.sell:,.2f} por $1"
+                            )
+
+                pay_curr_toggle.on_value_change(lambda _: update_pay_curr_ui())
+                pay_amount_input.on_value_change(lambda _: update_pay_curr_ui())
+
                 def open_pay_dialog(st: FixedExpenseMonthStatus) -> None:
                     state["paying_status"] = st
                     pay_title.set_text(f"Pagar «{st.item.name}»")
+                    is_usd = st.item.currency == "USD" and st.item.original_amount > 0
+                    pay_curr_toggle.set_value("USD" if is_usd else "CRC")
+                    base_amt = (
+                        st.item.original_amount if is_usd else st.item.amount
+                    )
                     amt_str = (
-                        f"{int(st.item.amount)}"
-                        if st.item.amount.is_integer()
-                        else f"{st.item.amount:.2f}"
+                        f"{base_amt:.2f}"
+                        if is_usd or not float(base_amt).is_integer()
+                        else f"{int(base_amt)}"
                     )
                     pay_amount_input.set_value(amt_str)
+                    update_pay_curr_ui()
                     pay_method_select.set_value(
                         st.item.payment_method
                         if st.item.payment_method in PAYMENT_METHODS
                         else PAYMENT_METHODS[0]
                     )
-                    # Si estamos viendo el mes actual usa hoy; si es otro mes usa su fecha de cobro en ese mes
                     today_str = today_iso()
                     pay_date_input.set_value(
                         today_str
@@ -333,6 +435,7 @@ def register_fixed_expenses_page() -> None:
                             payment_method=pay_method_select.value or "",
                             tx_date=pay_date_input.value or "",
                             extra_note=pay_note_input.value or "",
+                            currency=str(pay_curr_toggle.value or "CRC"),
                         )
                         if not res.ok:
                             pay_err_lbl.set_text(res.message)
@@ -561,10 +664,12 @@ def register_fixed_expenses_page() -> None:
             else:
                 today_btn.classes(remove="hidden")
 
+            q_obj: Optional[ExchangeRateQuote] = state["usd_quote"]
             statuses, overview = build_fixed_month_report(
                 state["fixed_items"],
                 state["month_txs"],
                 state["month_key"],
+                usd_sell_rate=q_obj.sell if q_obj else None,
             )
 
             committed_lbl.set_text(format_crc(overview.total_committed))
@@ -656,10 +761,13 @@ def register_fixed_expenses_page() -> None:
             state["loading"] = True
             state["error"] = ""
             render_view()
-            fixed_res, tx_res = await asyncio.gather(
+            fixed_res, tx_res, quote_res = await asyncio.gather(
                 list_fixed_expenses(uid),
                 list_month_transactions(uid, state["month_key"], kind="expense"),
+                get_hacienda_usd_rate(),
             )
+            if quote_res is not None:
+                state["usd_quote"] = quote_res
             state["loading"] = False
             if not fixed_res.ok:
                 state["error"] = fixed_res.message
@@ -790,9 +898,14 @@ def _render_fixed_card(
             with ui.row().classes(
                 "items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100"
             ):
-                ui.label(format_crc(item.amount)).classes(
-                    "text-base sm:text-lg font-bold text-slate-900 mr-1"
-                )
+                with ui.column().classes("items-start sm:items-end gap-0 mr-1"):
+                    ui.label(format_crc(st.effective_crc_amount)).classes(
+                        "text-base sm:text-lg font-bold text-slate-900 leading-tight"
+                    )
+                    if item.currency == "USD" and item.original_amount > 0:
+                        ui.label(f"{format_usd(item.original_amount)} USD").classes(
+                            "text-[11px] font-semibold text-emerald-700"
+                        )
 
                 if is_paid:
                     ui.button(

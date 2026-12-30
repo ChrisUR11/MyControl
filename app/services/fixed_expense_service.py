@@ -1,14 +1,11 @@
-"""Servicio de gastos fijos mensuales por usuario.
+"""Servicio de gastos fijos mensuales (en colones ₡ o dólares $ con Hacienda).
 
-Arquitectura y sincronización:
-- Cada usuario guarda sus plantillas de pagos recurrentes en
-  `users/{uid}/fixed_expenses/{fixed_id}`.
-- Al marcar un gasto fijo como pagado en un mes ('YYYY-MM'), se registra
-  automáticamente un gasto real en `users/{uid}/transactions` vinculado con
-  `fixed_expense_id`. Así el gasto impacta de inmediato el disponible del mes
-  sin tener que anotarlo dos veces, y si se elimina en Gastos vuelve a quedar
-  pendiente automáticamente.
-- Todos los mensajes usan lenguaje cotidiano y amigable (sin tecnicismos).
+Ejemplo real:
+- Si tienes un cargo mensual de tarjeta de $1.00 USD (o una suscripción de $10.99),
+  puedes guardarlo directamente en dólares (`currency='USD'`, `original_amount=1.0`).
+- El sistema calcula su equivalente en colones con el tipo de cambio oficial de
+  **Venta** del Ministerio de Hacienda, y al pulsar **Registrar pago** anota el
+  gasto convertido al tipo de cambio del día.
 """
 
 from __future__ import annotations
@@ -24,18 +21,20 @@ from google.cloud.firestore import SERVER_TIMESTAMP
 
 from app.firebase_client import get_firestore_client
 from app.services.categories import EXPENSE_CATEGORIES, PAYMENT_METHODS
+from app.services.exchange_rate_service import get_hacienda_usd_rate
 from app.services.transaction_service import (
     ServiceResult,
     Transaction,
     create_transaction,
     delete_transaction,
-    parse_crc_amount,
+    parse_money_amount,
 )
-from app.utils.dates import current_month_key
 
 logger = logging.getLogger(__name__)
 
-FixedStatusKind = Literal["paid", "overdue", "due_today", "due_soon", "upcoming", "paused"]
+FixedStatusKind = Literal[
+    "paid", "overdue", "due_today", "due_soon", "upcoming", "paused"
+]
 
 _GENERIC_LOAD_ERR = (
     "No pudimos cargar tus gastos fijos en este momento. Intenta recargar la página."
@@ -50,17 +49,30 @@ _GENERIC_DELETE_ERR = (
 
 @dataclass(slots=True)
 class FixedExpense:
-    """Representa un compromiso mensual recurrente (alquiler, servicios, etc.)."""
+    """Representa un compromiso mensual recurrente (en CRC ₡ o USD $)."""
 
     id: str
     name: str
-    amount: float
+    amount: float  # Monto estimado en colones (CRC)
     category: str
     payment_method: str
     due_day: int  # 1..31
     notes: str = ""
     active: bool = True
     created_iso: str = ""
+    currency: str = "CRC"  # 'CRC' o 'USD'
+    original_amount: float = 0.0  # Si es USD, ej. 1.00
+
+    def effective_crc(self, usd_sell_rate: Optional[float] = None) -> float:
+        """Devuelve el monto en colones actualizado al tipo de cambio si es en USD."""
+        if (
+            self.currency == "USD"
+            and self.original_amount > 0
+            and usd_sell_rate
+            and usd_sell_rate > 0
+        ):
+            return round(self.original_amount * usd_sell_rate, 2)
+        return self.amount
 
 
 @dataclass(slots=True)
@@ -68,6 +80,7 @@ class FixedExpenseMonthStatus:
     """Estado calculado de un gasto fijo dentro de un mes específico."""
 
     item: FixedExpense
+    effective_crc_amount: float
     status: FixedStatusKind
     status_label: str
     due_date_iso: str
@@ -76,7 +89,7 @@ class FixedExpenseMonthStatus:
 
 @dataclass(slots=True)
 class FixedMonthOverview:
-    """Totales de compromisos fijos para un mes dado."""
+    """Totales de compromisos fijos en colones para un mes dado."""
 
     total_committed: float = 0.0
     total_paid_expected: float = 0.0
@@ -118,15 +131,21 @@ def _validate_fixed_inputs(
     due_day_raw: Any,
     notes: str,
     active: bool,
+    currency: str = "CRC",
+    usd_sell_rate: float = 1.0,
 ) -> tuple[Optional[dict[str, Any]], Optional[str]]:
     clean_name = (name or "").strip()
     if not clean_name:
-        return None, "Escribe un nombre para identificar este gasto fijo (ej. Alquiler)."
+        return (
+            None,
+            "Escribe un nombre para identificar este gasto fijo (ej. Alquiler).",
+        )
     if len(clean_name) > 80:
         return None, "El nombre es muy largo (máximo 80 caracteres)."
 
-    amount, amt_err = parse_crc_amount(amount_raw)
-    if amt_err or amount is None:
+    norm_curr = "USD" if str(currency or "CRC").upper() == "USD" else "CRC"
+    parsed_amt, amt_err = parse_money_amount(amount_raw, norm_curr)
+    if amt_err or parsed_amt is None:
         return None, amt_err
 
     clean_cat = (category or "").strip()
@@ -147,10 +166,16 @@ def _validate_fixed_inputs(
     if len(clean_notes) > 120:
         return None, "La nota es muy larga (máximo 120 caracteres)."
 
+    crc_amount = (
+        round(parsed_amt * usd_sell_rate, 2) if norm_curr == "USD" else parsed_amt
+    )
+
     return (
         {
             "name": clean_name,
-            "amount": amount,
+            "amount": crc_amount,
+            "currency": norm_curr,
+            "original_amount": parsed_amt,
             "category": clean_cat,
             "payment_method": clean_method,
             "due_day": due_day,
@@ -162,16 +187,23 @@ def _validate_fixed_inputs(
 
 
 def _doc_to_fixed(doc_id: str, data: dict[str, Any]) -> FixedExpense:
+    amt_crc = float(data.get("amount") or 0.0)
+    curr = str(data.get("currency") or "CRC").upper()
+    if curr not in ("CRC", "USD"):
+        curr = "CRC"
+    orig_amt = float(data.get("original_amount") or amt_crc)
     return FixedExpense(
         id=doc_id,
         name=str(data.get("name") or "Gasto fijo"),
-        amount=float(data.get("amount") or 0.0),
+        amount=amt_crc,
         category=str(data.get("category") or EXPENSE_CATEGORIES[0].name),
         payment_method=str(data.get("payment_method") or PAYMENT_METHODS[0]),
         due_day=max(1, min(31, int(data.get("due_day") or 1))),
         notes=str(data.get("notes") or ""),
         active=bool(data.get("active", True)),
         created_iso=str(data.get("created_iso") or ""),
+        currency=curr,
+        original_amount=orig_amt,
     )
 
 
@@ -214,6 +246,13 @@ def _create_fixed_sync(uid: str, payload: dict[str, Any]) -> FixedExpense:
     return _doc_to_fixed(doc_ref.id, record)
 
 
+async def _resolve_fixed_usd_rate(currency: str) -> Optional[float]:
+    if str(currency or "CRC").upper() != "USD":
+        return 1.0
+    quote = await get_hacienda_usd_rate()
+    return quote.sell if quote is not None else None
+
+
 async def create_fixed_expense(
     uid: str,
     *,
@@ -224,10 +263,19 @@ async def create_fixed_expense(
     due_day_raw: Any,
     notes: str = "",
     active: bool = True,
+    currency: str = "CRC",
 ) -> ServiceResult[FixedExpense]:
-    """Crea un nuevo gasto fijo mensual."""
+    """Crea un nuevo gasto fijo mensual (en CRC o USD)."""
     if not uid:
         return ServiceResult(False, "Tu sesión expiró. Vuelve a iniciar sesión.")
+
+    sell_rate = await _resolve_fixed_usd_rate(currency)
+    if sell_rate is None:
+        return ServiceResult(
+            False,
+            "En este momento no pudimos consultar el tipo de cambio de Hacienda. "
+            "Intenta de nuevo en unos segundos.",
+        )
 
     payload, err = _validate_fixed_inputs(
         name=name,
@@ -237,6 +285,8 @@ async def create_fixed_expense(
         due_day_raw=due_day_raw,
         notes=notes,
         active=active,
+        currency=currency,
+        usd_sell_rate=sell_rate,
     )
     if err or payload is None:
         return ServiceResult(False, err or _GENERIC_SAVE_ERR)
@@ -270,10 +320,19 @@ async def update_fixed_expense(
     due_day_raw: Any,
     notes: str = "",
     active: bool = True,
+    currency: str = "CRC",
 ) -> ServiceResult[None]:
     """Actualiza un gasto fijo existente."""
     if not uid or not fixed_id:
         return ServiceResult(False, "No encontramos el gasto fijo que quieres editar.")
+
+    sell_rate = await _resolve_fixed_usd_rate(currency)
+    if sell_rate is None:
+        return ServiceResult(
+            False,
+            "En este momento no pudimos consultar el tipo de cambio de Hacienda. "
+            "Intenta de nuevo en unos segundos.",
+        )
 
     payload, err = _validate_fixed_inputs(
         name=name,
@@ -283,6 +342,8 @@ async def update_fixed_expense(
         due_day_raw=due_day_raw,
         notes=notes,
         active=active,
+        currency=currency,
+        usd_sell_rate=sell_rate,
     )
     if err or payload is None:
         return ServiceResult(False, err or _GENERIC_SAVE_ERR)
@@ -312,7 +373,9 @@ async def set_fixed_expense_active(
         )
         return ServiceResult(True, msg)
     except Exception:
-        logger.exception("Error al cambiar estado de gasto fijo uid=%s id=%s", uid, fixed_id)
+        logger.exception(
+            "Error al cambiar estado de gasto fijo uid=%s id=%s", uid, fixed_id
+        )
         return ServiceResult(False, _GENERIC_SAVE_ERR)
 
 
@@ -323,7 +386,9 @@ def _delete_fixed_sync(uid: str, fixed_id: str) -> None:
 async def delete_fixed_expense(uid: str, fixed_id: str) -> ServiceResult[None]:
     """Elimina la plantilla de un gasto fijo (conservando pagos históricos ya hechos)."""
     if not uid or not fixed_id:
-        return ServiceResult(False, "No encontramos el gasto fijo que quieres eliminar.")
+        return ServiceResult(
+            False, "No encontramos el gasto fijo que quieres eliminar."
+        )
     try:
         await asyncio.to_thread(_delete_fixed_sync, uid, fixed_id)
         return ServiceResult(True, "Gasto fijo eliminado.")
@@ -340,6 +405,7 @@ async def record_fixed_payment(
     payment_method: str,
     tx_date: str,
     extra_note: str = "",
+    currency: str = "CRC",
 ) -> ServiceResult[Transaction]:
     """Registra el pago del gasto fijo creando su movimiento real en Gastos."""
     description = fixed.name
@@ -355,6 +421,7 @@ async def record_fixed_payment(
         payment_method=payment_method,
         tx_date=tx_date,
         fixed_expense_id=fixed.id,
+        currency=currency,
     )
     if res.ok:
         return ServiceResult(
@@ -378,12 +445,12 @@ def build_fixed_month_report(
     month_transactions: list[Transaction],
     month_key: str,
     reference_today: Optional[date] = None,
+    usd_sell_rate: Optional[float] = None,
 ) -> tuple[list[FixedExpenseMonthStatus], FixedMonthOverview]:
     """Cruza los gastos fijos con los movimientos reales del mes para armar el estado."""
     today = reference_today or date.today()
     cur_m_key = f"{today.year:04d}-{today.month:02d}"
 
-    # Mapa fixed_expense_id -> transacción pagada en ese mes (si hubiera varias, toma la más reciente)
     paid_by_fixed_id: dict[str, Transaction] = {}
     for tx in month_transactions:
         if tx.kind == "expense" and tx.fixed_expense_id:
@@ -394,6 +461,7 @@ def build_fixed_month_report(
     overview = FixedMonthOverview()
 
     for item in fixed_items:
+        eff_crc = item.effective_crc(usd_sell_rate)
         due_dt = clamp_due_date(month_key, item.due_day)
         due_iso = due_dt.isoformat()
         paid_tx = paid_by_fixed_id.get(item.id)
@@ -402,6 +470,7 @@ def build_fixed_month_report(
             statuses.append(
                 FixedExpenseMonthStatus(
                     item=item,
+                    effective_crc_amount=eff_crc,
                     status="paused",
                     status_label="Pausado",
                     due_date_iso=due_iso,
@@ -411,15 +480,16 @@ def build_fixed_month_report(
             continue
 
         overview.active_count += 1
-        overview.total_committed += item.amount
 
         if paid_tx is not None:
             overview.paid_count += 1
-            overview.total_paid_expected += item.amount
+            overview.total_committed += paid_tx.amount
+            overview.total_paid_expected += eff_crc
             overview.total_paid_actual += paid_tx.amount
             statuses.append(
                 FixedExpenseMonthStatus(
                     item=item,
+                    effective_crc_amount=eff_crc,
                     status="paid",
                     status_label="Pagado",
                     due_date_iso=due_iso,
@@ -428,8 +498,9 @@ def build_fixed_month_report(
             )
             continue
 
+        overview.total_committed += eff_crc
         overview.pending_count += 1
-        overview.total_pending += item.amount
+        overview.total_pending += eff_crc
 
         if month_key < cur_m_key:
             st: FixedStatusKind = "overdue"
@@ -458,6 +529,7 @@ def build_fixed_month_report(
         statuses.append(
             FixedExpenseMonthStatus(
                 item=item,
+                effective_crc_amount=eff_crc,
                 status=st,
                 status_label=lbl,
                 due_date_iso=due_iso,
@@ -465,7 +537,6 @@ def build_fixed_month_report(
             )
         )
 
-    # Orden intuitivo: primero urgentes/pendientes por día de cobro, luego pagados, al final pausados
     priority = {
         "overdue": 0,
         "due_today": 1,

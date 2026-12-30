@@ -12,6 +12,7 @@ from app.services.analytics_service import (
     PredictionReport,
     build_prediction_report,
 )
+from app.services.exchange_rate_service import get_hacienda_usd_rate
 from app.services.fixed_expense_service import list_fixed_expenses
 from app.services.transaction_service import list_multi_month_transactions
 from app.ui.layout import app_layout
@@ -109,9 +110,10 @@ def register_predictions_page() -> None:
             cur_mk = current_month_key()
             months_to_fetch = recent_month_keys(cur_mk, count=4)
 
-            tx_res, fixed_res = await asyncio.gather(
+            tx_res, fixed_res, quote_res = await asyncio.gather(
                 list_multi_month_transactions(uid, months_to_fetch),
                 list_fixed_expenses(uid),
+                get_hacienda_usd_rate(),
             )
             state["loading"] = False
             if not tx_res.ok:
@@ -122,6 +124,7 @@ def register_predictions_page() -> None:
                 state["report"] = build_prediction_report(
                     tx_res.data or {},
                     fixed_res.data or [],
+                    usd_sell_rate=quote_res.sell if quote_res else None,
                 )
             render_body()
 

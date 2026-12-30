@@ -9,7 +9,7 @@ from app.services.transaction_service import Transaction
 
 
 def build_transactions_csv_bytes(transactions: list[Transaction]) -> bytes:
-    """Genera un CSV con BOM UTF-8 para que Excel en Windows respete tildes y ñ."""
+    """Genera un CSV con BOM UTF-8 incluyendo moneda original y tipo de cambio."""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(
@@ -19,18 +19,30 @@ def build_transactions_csv_bytes(transactions: list[Transaction]) -> bytes:
             "Categoría",
             "Detalle",
             "Medio de pago",
-            "Monto (CRC)",
+            "Moneda registrada",
+            "Monto registrado",
+            "Tipo de cambio Hacienda",
+            "Monto en colones (CRC)",
         ]
     )
 
     for tx in transactions:
         tipo_lbl = "Entrada" if tx.kind == "income" else "Gasto"
-        signed_amount = tx.amount if tx.kind == "income" else -tx.amount
-        amt_str = (
-            f"{int(signed_amount)}"
-            if float(signed_amount).is_integer()
-            else f"{signed_amount:.2f}"
+        signed_crc = tx.amount if tx.kind == "income" else -tx.amount
+        crc_str = (
+            f"{int(signed_crc)}"
+            if float(signed_crc).is_integer()
+            else f"{signed_crc:.2f}"
         )
+        orig_curr = tx.original_currency or "CRC"
+        orig_val = tx.original_amount if tx.original_amount > 0 else tx.amount
+        orig_str = (
+            f"{orig_val:.2f}"
+            if orig_curr == "USD" or not float(orig_val).is_integer()
+            else f"{int(orig_val)}"
+        )
+        rate_str = f"{tx.exchange_rate:.2f}" if orig_curr == "USD" else "1"
+
         writer.writerow(
             [
                 tx.tx_date,
@@ -38,9 +50,11 @@ def build_transactions_csv_bytes(transactions: list[Transaction]) -> bytes:
                 tx.category,
                 tx.description or tx.category,
                 tx.payment_method,
-                amt_str,
+                orig_curr,
+                orig_str,
+                rate_str,
+                crc_str,
             ]
         )
 
-    # 'utf-8-sig' agrega el encabezado BOM para que Excel abra acentos directamente
     return buffer.getvalue().encode("utf-8-sig")
