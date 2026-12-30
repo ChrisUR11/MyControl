@@ -16,18 +16,6 @@ from app.ui.session import redirect_if_unauthenticated
 
 SECTIONS: list[tuple[str, str, str, str]] = [
     (
-        "/gastos",
-        "Gastos",
-        "trending_down",
-        "Aquí podrás anotar, editar y consultar tus gastos diarios en colones (₡).",
-    ),
-    (
-        "/entradas",
-        "Entradas",
-        "trending_up",
-        "Aquí podrás registrar tu salario, ingresos extra y cualquier otra entrada de dinero.",
-    ),
-    (
         "/gastos-fijos",
         "Gastos fijos",
         "event_repeat",
@@ -55,7 +43,7 @@ SECTIONS: list[tuple[str, str, str, str]] = [
 
 
 def register_placeholder_pages() -> None:
-    """Registra las rutas base de navegación protegidas."""
+    """Registra las rutas base de navegación protegidas aún pendientes."""
     for path, title, icon, description in SECTIONS:
         _register_single(path, title, icon, description)
 
@@ -81,7 +69,7 @@ def _register_single(
                         ui.icon(icon, size="md").classes("text-emerald-600")
                     with ui.column().classes("gap-0.5"):
                         ui.label(title).classes("text-xl font-bold text-slate-900")
-                        ui.badge("Próximamente disponible", color="emerald-7").classes(
+                        ui.badge("Próximamente disponible", color="positive").classes(
                             "w-fit"
                         )
 

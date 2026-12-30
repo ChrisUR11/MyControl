@@ -14,6 +14,8 @@ from nicegui import app, ui
 from app.config import APP_NAME, APP_PORT, APP_RELOAD, APP_STORAGE_SECRET, BASE_DIR
 from app.pages.auth import register_auth_page
 from app.pages.dashboard import register_dashboard_page
+from app.pages.expenses import register_expenses_page
+from app.pages.income import register_income_page
 from app.pages.placeholders import register_placeholder_pages
 
 STATIC_DIR: Path = BASE_DIR / "static"
@@ -35,6 +37,8 @@ def service_worker() -> FileResponse:
 # Registrar páginas
 register_auth_page()
 register_dashboard_page()
+register_expenses_page()
+register_income_page()
 register_placeholder_pages()
 
 
