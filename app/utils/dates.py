@@ -65,6 +65,21 @@ def format_month_label(month_key: str) -> str:
         return month_key
 
 
+def format_short_month_label(month_key: str) -> str:
+    """Convierte '2026-12' en 'Dic 26' para ejes de gráficos compactos."""
+    try:
+        year_str, month_str = month_key.split("-")
+        short_m = MONTH_SHORT_ES.get(int(month_str), month_str).capitalize()
+        return f"{short_m} {year_str[2:]}"
+    except Exception:
+        return month_key
+
+
+def recent_month_keys(end_month_key: str, count: int = 6) -> list[str]:
+    """Devuelve una lista ordenada del mes más antiguo al más reciente."""
+    return [shift_month_key(end_month_key, i) for i in range(-(count - 1), 1)]
+
+
 def format_short_date(iso_date: str) -> str:
     """Convierte '2026-12-28' en '28 dic 2026'."""
     try:

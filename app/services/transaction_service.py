@@ -211,6 +211,46 @@ async def list_month_transactions(
         return ServiceResult(False, _GENERIC_LOAD_ERROR, [])
 
 
+def _list_multi_months_sync(
+    uid: str,
+    month_keys: list[str],
+) -> dict[str, list[Transaction]]:
+    grouped: dict[str, list[Transaction]] = {mk: [] for mk in month_keys}
+    if not month_keys:
+        return grouped
+
+    # Firestore soporta hasta 30 valores en 'in' sobre un solo campo sin índice compuesto
+    for start in range(0, len(month_keys), 30):
+        chunk = month_keys[start : start + 30]
+        query = _user_tx_collection(uid).where(
+            filter=FieldFilter("month_key", "in", chunk)
+        )
+        for snap in query.stream():
+            tx = _doc_to_transaction(snap.id, snap.to_dict() or {})
+            if tx.month_key in grouped:
+                grouped[tx.month_key].append(tx)
+
+    for mk in grouped:
+        grouped[mk].sort(key=lambda t: (t.tx_date, t.created_iso), reverse=True)
+    return grouped
+
+
+async def list_multi_month_transactions(
+    uid: str,
+    month_keys: list[str],
+) -> ServiceResult[dict[str, list[Transaction]]]:
+    """Obtiene varios meses en una sola lectura para gráficos y proyecciones."""
+    if not uid:
+        return ServiceResult(False, "Tu sesión expiró. Vuelve a iniciar sesión.", {})
+
+    try:
+        grouped = await asyncio.to_thread(_list_multi_months_sync, uid, month_keys)
+        return ServiceResult(True, "", grouped)
+    except Exception:
+        logger.exception("Error al listar historial mensual uid=%s", uid)
+        return ServiceResult(False, _GENERIC_LOAD_ERROR, {})
+
+
 def _create_tx_sync(uid: str, payload: dict[str, Any]) -> Transaction:
     now_iso = datetime.now(timezone.utc).isoformat()
     doc_ref = _user_tx_collection(uid).document()

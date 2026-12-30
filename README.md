@@ -2,7 +2,7 @@
 
 Aplicación web y PWA de control de finanzas personales (en colones `₡`), construida principalmente con **Python**, **NiceGUI** y **Firebase (Firestore + Auth)**.
 
-## Estructura actual (Fase 5)
+## Estructura actual (Fase 6)
 
 ```text
 MyControl/
@@ -19,10 +19,11 @@ MyControl/
     ├── config.py                        # Configuración central desde .env
     ├── firebase_client.py               # Conexión segura a Firestore
     ├── services/
+    │   ├── analytics_service.py         # Motor de tendencias y predicciones separando fijos vs diarios
     │   ├── auth_service.py              # Registro, inicio de sesión y reglas de contraseña
     │   ├── categories.py                # Categorías y medios de pago (SINPE, Tarjeta, etc.)
     │   ├── fixed_expense_service.py     # Gastos fijos mensuales, vencimientos y pago en 1 toque
-    │   └── transaction_service.py       # CRUD de gastos y entradas por usuario
+    │   └── transaction_service.py       # CRUD y consulta multi-mes de gastos y entradas
     ├── ui/
     │   ├── layout.py                    # Layout responsivo + perfil y cierre de sesión
     │   ├── loading.py                   # Pantalla y botones de carga reutilizables
@@ -34,7 +35,9 @@ MyControl/
     │   ├── expenses.py                  # Gestión de gastos (/gastos)
     │   ├── fixed_expenses.py            # Gestión de gastos fijos (/gastos-fijos)
     │   ├── income.py                    # Gestión de entradas (/entradas)
-    │   └── placeholders.py              # Secciones próximas (tendencias, predicciones, ajustes)
+    │   ├── predictions.py               # Pronóstico inteligente + simulador de ahorro (/predicciones)
+    │   ├── trends.py                    # Gráficos interactivos de tendencias (/tendencias)
+    │   └── placeholders.py              # Sección próxima (/personalizacion)
     └── utils/
         ├── dates.py                     # Meses y fechas en español
         └── formatting.py                # Formato de moneda en colones (₡)

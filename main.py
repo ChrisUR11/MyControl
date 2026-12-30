@@ -18,6 +18,8 @@ from app.pages.expenses import register_expenses_page
 from app.pages.fixed_expenses import register_fixed_expenses_page
 from app.pages.income import register_income_page
 from app.pages.placeholders import register_placeholder_pages
+from app.pages.predictions import register_predictions_page
+from app.pages.trends import register_trends_page
 
 STATIC_DIR: Path = BASE_DIR / "static"
 
@@ -41,6 +43,8 @@ register_dashboard_page()
 register_expenses_page()
 register_income_page()
 register_fixed_expenses_page()
+register_trends_page()
+register_predictions_page()
 register_placeholder_pages()
 
 
