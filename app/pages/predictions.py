@@ -15,7 +15,11 @@ from app.services.analytics_service import (
 from app.services.fixed_expense_service import list_fixed_expenses
 from app.services.transaction_service import list_multi_month_transactions
 from app.ui.layout import app_layout
-from app.ui.session import get_current_user, redirect_if_unauthenticated
+from app.ui.session import (
+    get_cached_preferences,
+    get_current_user,
+    redirect_if_unauthenticated,
+)
 from app.utils.dates import (
     current_month_key,
     format_month_label,
@@ -44,13 +48,24 @@ def register_predictions_page() -> None:
         }
 
         with app_layout("Predicciones", "/predicciones"):
-            with ui.column().classes("gap-0.5"):
-                ui.label("Pronóstico de tus finanzas").classes(
-                    "text-2xl font-bold text-slate-900"
+            with ui.row().classes(
+                "w-full items-center justify-between gap-3 flex-wrap"
+            ):
+                with ui.column().classes("gap-0.5"):
+                    ui.label("Pronóstico de tus finanzas").classes(
+                        "text-2xl font-bold text-slate-900"
+                    )
+                    ui.label(
+                        "Estimamos cómo cerrarás el mes combinando tu ritmo de gasto diario con tus pagos fijos pendientes."
+                    ).classes("text-sm text-slate-500")
+
+                ui.button(
+                    "Ver tendencias",
+                    icon="bar_chart",
+                    on_click=lambda: ui.navigate.to("/tendencias"),
+                ).props("outline dense no-caps").classes(
+                    "text-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm"
                 )
-                ui.label(
-                    "Estimamos cómo cerrarás el mes combinando tu ritmo de gasto diario con tus pagos fijos pendientes."
-                ).classes("text-sm text-slate-500")
 
             body_container = ui.column().classes("w-full gap-4")
 
@@ -81,7 +96,10 @@ def register_predictions_page() -> None:
 
                 report: Optional[PredictionReport] = state["report"]
                 if report is not None:
-                    _draw_prediction_view(report)
+                    _draw_prediction_view(
+                        report,
+                        is_dark=get_cached_preferences().dark_mode,
+                    )
 
         async def load_predictions() -> None:
             state["loading"] = True
@@ -111,7 +129,22 @@ def register_predictions_page() -> None:
         ui.timer(0.05, load_predictions, once=True)
 
 
-def _draw_prediction_view(report: PredictionReport) -> None:
+def _draw_prediction_view(
+    report: PredictionReport,
+    *,
+    is_dark: bool = False,
+) -> None:
+    axis_text = "#cbd5e1" if is_dark else "#475569"
+    grid_line = "#1f2937" if is_dark else "#e2e8f0"
+    tooltip_style = (
+        {
+            "backgroundColor": "#1e293b",
+            "borderColor": "#334155",
+            "textStyle": {"color": "#f8fafc"},
+        }
+        if is_dark
+        else {}
+    )
     tone_styles = {
         "positive": (
             "bg-emerald-50 border-emerald-200 text-emerald-900",
@@ -339,7 +372,7 @@ def _draw_prediction_view(report: PredictionReport) -> None:
 
             ui.echart(
                 {
-                    "tooltip": {"trigger": "axis"},
+                    "tooltip": {"trigger": "axis", **tooltip_style},
                     "legend": {
                         "data": [
                             "Entradas esperadas (₡)",
@@ -347,6 +380,7 @@ def _draw_prediction_view(report: PredictionReport) -> None:
                             "Gastos diarios est. (₡)",
                         ],
                         "bottom": 0,
+                        "textStyle": {"color": axis_text},
                     },
                     "grid": {
                         "left": "3%",
@@ -358,8 +392,13 @@ def _draw_prediction_view(report: PredictionReport) -> None:
                     "xAxis": {
                         "type": "category",
                         "data": [m.full_label for m in report.next_months],
+                        "axisLabel": {"color": axis_text},
                     },
-                    "yAxis": {"type": "value"},
+                    "yAxis": {
+                        "type": "value",
+                        "axisLabel": {"color": axis_text},
+                        "splitLine": {"lineStyle": {"color": grid_line}},
+                    },
                     "series": [
                         {
                             "name": "Entradas esperadas (₡)",

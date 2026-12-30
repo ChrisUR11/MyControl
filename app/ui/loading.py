@@ -14,16 +14,16 @@ from nicegui import ui
 
 
 class LoadingOverlay:
-    """Capa visual de espera centrada con mensaje amigable."""
+    """Capa visual de espera centrada con mensaje amigable (compatible con modo oscuro)."""
 
     def __init__(self) -> None:
         self._backdrop = ui.element("div").classes(
-            "fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] "
+            "fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] "
             "flex items-center justify-center px-4 hidden"
         )
         with self._backdrop:
             with ui.card().classes(
-                "rounded-2xl shadow-xl border border-slate-100 bg-white "
+                "mc-surface rounded-2xl shadow-xl border border-slate-100 "
                 "px-7 py-6 items-center gap-3 max-w-xs w-full text-center"
             ):
                 ui.spinner(size="2.5rem", color="primary")
@@ -85,11 +85,7 @@ async def run_with_loading(
     overlay: Optional[LoadingOverlay] = None,
     overlay_message: Optional[str] = None,
 ) -> AsyncIterator[dict[str, bool]]:
-    """Activa botón + pantalla de carga y los restaura salvo que `state['keep'] = True`.
-
-    Usar `state['keep'] = True` cuando una acción fue exitosa y se está navegando
-    a otra pantalla, para que la animación continúe suave hasta abrir la nueva vista.
-    """
+    """Activa botón + pantalla de carga y los restaura salvo que `state['keep'] = True`."""
     state = {"keep": False}
     set_button_loading(button, True, idle_label, busy_label)
     if overlay is not None:
