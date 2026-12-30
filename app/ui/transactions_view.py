@@ -7,6 +7,11 @@ from typing import Any, Optional
 from nicegui import ui
 
 from app.services.categories import PAYMENT_METHODS
+from app.services.exchange_rate_service import (
+    ExchangeRateQuote,
+    get_cached_usd_rate,
+    get_hacienda_usd_rate,
+)
 from app.services.preferences_service import (
     UserPreferences,
     merge_categories,
@@ -18,6 +23,7 @@ from app.services.transaction_service import (
     create_transaction,
     delete_transaction,
     list_month_transactions,
+    parse_money_amount,
     update_transaction,
 )
 from app.ui.loading import run_with_loading
@@ -30,7 +36,7 @@ from app.utils.dates import (
     today_iso,
 )
 from app.utils.export_csv import build_transactions_csv_bytes
-from app.utils.formatting import format_crc
+from app.utils.formatting import format_crc, format_usd
 
 
 def render_transactions_section(
@@ -58,15 +64,21 @@ def render_transactions_section(
         "error": "",
         "editing_id": None,
         "deleting_tx": None,
+        "usd_quote": get_cached_usd_rate(),
     }
 
     # --- Diálogo para Crear / Editar movimiento ---
     with ui.dialog() as form_dialog, ui.card().classes(
         "w-full max-w-md rounded-2xl p-6 gap-3"
     ):
-        dialog_title = ui.label(f"Registrar {singular}").classes(
-            "text-lg font-bold text-slate-900"
-        )
+        with ui.row().classes("w-full items-center justify-between gap-2"):
+            dialog_title = ui.label(f"Registrar {singular}").classes(
+                "text-lg font-bold text-slate-900"
+            )
+            currency_toggle = ui.toggle(
+                {"CRC": "₡ Colones", "USD": "$ Dólares"},
+                value="CRC",
+            ).props("no-caps dense unelevated color=primary toggle-color=primary")
 
         form_error_box = ui.row().classes(
             "w-full items-center gap-2 rounded-xl px-3 py-2 text-sm "
@@ -81,6 +93,18 @@ def render_transactions_section(
             .props("outlined prefix=₡ inputmode=decimal")
             .classes("w-full")
         )
+
+        # Recuadro informativo en vivo cuando elige Dólares (tipo de cambio Hacienda)
+        usd_info_box = ui.column().classes(
+            "w-full rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 gap-0.5 hidden"
+        )
+        with usd_info_box:
+            usd_rate_lbl = ui.label("Consultando tipo de cambio en Hacienda...").classes(
+                "text-xs text-emerald-800 font-medium"
+            )
+            usd_equiv_lbl = ui.label("").classes(
+                "text-sm font-bold text-emerald-900"
+            )
         category_select = (
             ui.select(
                 options=categories,
@@ -118,6 +142,56 @@ def render_transactions_section(
             .classes("w-full")
         )
 
+        def update_usd_preview() -> None:
+            curr = str(currency_toggle.value or "CRC")
+            if curr != "USD":
+                usd_info_box.classes(add="hidden")
+                amount_input.props(
+                    'label="Monto en colones" prefix=₡ placeholder="Ej. 12500"'
+                )
+                return
+
+            usd_info_box.classes(remove="hidden")
+            amount_input.props(
+                'label="Monto en dólares" prefix=$ placeholder="Ej. 1.00 o 12.50"'
+            )
+            quote: Optional[ExchangeRateQuote] = state["usd_quote"]
+            if quote is None:
+                usd_rate_lbl.set_text(
+                    "Consultando tipo de cambio oficial de Hacienda..."
+                )
+                usd_equiv_lbl.set_text("")
+                return
+
+            rate = quote.rate_for_kind(kind)
+            usd_rate_lbl.set_text(
+                f"Tipo de cambio oficial: {quote.label_for_kind(kind)}"
+            )
+            val, err = parse_money_amount(amount_input.value, "USD")
+            if err is None and val is not None:
+                usd_equiv_lbl.set_text(
+                    f"Se registrará como: {format_crc(val * rate)}"
+                )
+            else:
+                usd_equiv_lbl.set_text(
+                    f"Escribe el monto en dólares para ver su conversión (1 USD = ₡{rate:,.2f})"
+                )
+
+        async def on_currency_change(_: Any = None) -> None:
+            update_usd_preview()
+            if str(currency_toggle.value or "CRC") == "USD" and state["usd_quote"] is None:
+                q = await get_hacienda_usd_rate()
+                if q is not None:
+                    state["usd_quote"] = q
+                    update_usd_preview()
+                else:
+                    usd_rate_lbl.set_text(
+                        "Se consultará Hacienda automáticamente al guardar."
+                    )
+
+        currency_toggle.on_value_change(on_currency_change)
+        amount_input.on_value_change(lambda _: update_usd_preview())
+
         def show_form_error(msg: str) -> None:
             form_error_label.set_text(msg)
             form_error_box.classes(remove="hidden")
@@ -130,7 +204,9 @@ def render_transactions_section(
             save_btn.set_text(
                 "Guardar entrada" if is_income else "Guardar gasto"
             )
+            currency_toggle.set_value("CRC")
             amount_input.set_value("")
+            update_usd_preview()
             category_select.set_value(categories[0])
             method_select.set_value(PAYMENT_METHODS[0])
             default_date = today_iso()
@@ -145,12 +221,16 @@ def render_transactions_section(
             state["editing_id"] = tx.id
             dialog_title.set_text(f"Editar {singular}")
             save_btn.set_text("Guardar cambios")
+            is_usd_tx = tx.original_currency == "USD" and tx.original_amount > 0
+            currency_toggle.set_value("USD" if is_usd_tx else "CRC")
+            base_num = tx.original_amount if is_usd_tx else tx.amount
             amt_str = (
-                f"{int(tx.amount)}"
-                if tx.amount.is_integer()
-                else f"{tx.amount:.2f}"
+                f"{base_num:.2f}"
+                if is_usd_tx or not float(base_num).is_integer()
+                else f"{int(base_num)}"
             )
             amount_input.set_value(amt_str)
+            update_usd_preview()
             category_select.set_value(
                 tx.category if tx.category in categories else categories[0]
             )
@@ -167,6 +247,7 @@ def render_transactions_section(
         async def handle_save() -> None:
             form_error_box.classes(add="hidden")
             editing_id: Optional[str] = state["editing_id"]
+            selected_curr = str(currency_toggle.value or "CRC")
             idle_lbl = (
                 "Guardar cambios"
                 if editing_id
@@ -188,6 +269,7 @@ def render_transactions_section(
                         description=desc_input.value or "",
                         payment_method=method_select.value or "",
                         tx_date=date_input.value or "",
+                        currency=selected_curr,
                     )
                 else:
                     res = await create_transaction(
@@ -198,6 +280,7 @@ def render_transactions_section(
                         description=desc_input.value or "",
                         payment_method=method_select.value or "",
                         tx_date=date_input.value or "",
+                        currency=selected_curr,
                     )
 
                 if not res.ok:
@@ -598,6 +681,10 @@ def _render_transaction_card(
                     if tx.description:
                         subtitle_parts.insert(0, tx.category)
                     subtitle_parts.append(tx.payment_method)
+                    if tx.original_currency == "USD" and tx.original_amount > 0:
+                        subtitle_parts.append(
+                            f"{format_usd(tx.original_amount)} USD (TC ₡{tx.exchange_rate:,.2f})"
+                        )
                     ui.label(" · ".join(subtitle_parts)).classes(
                         "text-xs text-slate-500 truncate w-full"
                     )

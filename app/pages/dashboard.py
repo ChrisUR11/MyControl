@@ -8,6 +8,10 @@ from typing import Any, Optional
 from fastapi.responses import RedirectResponse
 from nicegui import ui
 
+from app.services.exchange_rate_service import (
+    get_cached_usd_rate,
+    get_hacienda_usd_rate,
+)
 from app.services.fixed_expense_service import (
     FixedExpenseMonthStatus,
     build_fixed_month_report,
@@ -37,7 +41,7 @@ from app.utils.dates import (
     shift_month_key,
 )
 from app.utils.export_csv import build_transactions_csv_bytes
-from app.utils.formatting import format_crc
+from app.utils.formatting import format_crc, format_usd
 
 
 def register_dashboard_page() -> None:
@@ -60,6 +64,7 @@ def register_dashboard_page() -> None:
             "transactions": [],
             "fixed_items": [],
             "prefs": get_cached_preferences(),
+            "usd_quote": get_cached_usd_rate(),
         }
 
         with app_layout("Inicio", "/"):
@@ -335,10 +340,12 @@ def register_dashboard_page() -> None:
                             ui.label(g_note).classes("text-xs text-slate-500")
 
             # Actualizar bloque de gastos fijos
+            q_obj = state["usd_quote"]
             fixed_statuses, fixed_overview = build_fixed_month_report(
                 state["fixed_items"],
                 txs,
                 state["month_key"],
+                usd_sell_rate=q_obj.sell if q_obj else None,
             )
             fixed_summary_container.clear()
             with fixed_summary_container:
@@ -390,7 +397,7 @@ def register_dashboard_page() -> None:
                                 ui.label(st.status_label).classes(
                                     f"text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 {badge_cls}"
                                 )
-                            ui.label(format_crc(st.item.amount)).classes(
+                            ui.label(format_crc(st.effective_crc_amount)).classes(
                                 "text-sm font-bold text-slate-800 shrink-0"
                             )
 
@@ -456,6 +463,10 @@ def register_dashboard_page() -> None:
                                 if tx.description:
                                     sub_parts.insert(0, tx.category)
                                 sub_parts.append(tx.payment_method)
+                                if tx.original_currency == "USD" and tx.original_amount > 0:
+                                    sub_parts.append(
+                                        f"{format_usd(tx.original_amount)} USD (TC ₡{tx.exchange_rate:,.2f})"
+                                    )
                                 ui.label(" · ".join(sub_parts)).classes(
                                     "text-xs text-slate-500 truncate w-full"
                                 )
@@ -467,11 +478,14 @@ def register_dashboard_page() -> None:
             state["loading"] = True
             state["error"] = ""
             refresh_dashboard_ui()
-            tx_res, fixed_res, prefs_res = await asyncio.gather(
+            tx_res, fixed_res, prefs_res, quote_res = await asyncio.gather(
                 list_month_transactions(user.uid, state["month_key"]),
                 list_fixed_expenses(user.uid),
                 load_user_preferences(user.uid),
+                get_hacienda_usd_rate(),
             )
+            if quote_res is not None:
+                state["usd_quote"] = quote_res
             state["loading"] = False
             if tx_res.ok and tx_res.data is not None:
                 state["transactions"] = tx_res.data

@@ -243,6 +243,7 @@ def build_prediction_report(
     grouped_txs: dict[str, list[Transaction]],
     fixed_items: list[FixedExpense],
     reference_today: Optional[date] = None,
+    usd_sell_rate: Optional[float] = None,
 ) -> PredictionReport:
     """Proyecta el cierre del mes actual y los próximos 3 meses."""
     today = reference_today or date.today()
@@ -259,6 +260,7 @@ def build_prediction_report(
         cur_txs,
         month_key,
         reference_today=today,
+        usd_sell_rate=usd_sell_rate,
     )
 
     fixed_paid_so_far = sum(
@@ -380,7 +382,7 @@ def build_prediction_report(
 
     # Pronóstico de próximos 3 meses
     active_fixed_monthly = round(
-        sum(f.amount for f in fixed_items if f.active), 2
+        sum(f.effective_crc(usd_sell_rate) for f in fixed_items if f.active), 2
     )
     if hist_monthly_vars:
         est_monthly_var = round(
