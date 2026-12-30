@@ -51,7 +51,8 @@ def setup_pwa_head(
         f"""
         <link rel="manifest" href="/static/manifest.json" />
         <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />
-        <link rel="apple-touch-icon" href="/static/icons/icon.svg" />
+        <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png" />
         <meta name="theme-color" content="{accent_hex}" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

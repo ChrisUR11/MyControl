@@ -1,11 +1,12 @@
-// Service Worker básico de MyControl (Fase 2)
-// Permite que la app sea instalable como PWA en celular y compu.
-// Usa estrategia network-first porque NiceGUI mantiene estado en tiempo real con el servidor.
+// Service Worker de MyControl (PWA instalable en Android, iOS y escritorio)
 
-const CACHE_NAME = "mycontrol-static-v1";
+const CACHE_NAME = "mycontrol-static-v2";
 const STATIC_ASSETS = [
   "/static/manifest.json",
   "/static/icons/icon.svg",
+  "/static/icons/icon-192.png",
+  "/static/icons/icon-512.png",
+  "/static/icons/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (event) => {
