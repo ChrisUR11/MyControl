@@ -15,6 +15,7 @@ from app.config import APP_NAME, APP_PORT, APP_RELOAD, APP_STORAGE_SECRET, BASE_
 from app.pages.auth import register_auth_page
 from app.pages.dashboard import register_dashboard_page
 from app.pages.expenses import register_expenses_page
+from app.pages.fixed_expenses import register_fixed_expenses_page
 from app.pages.income import register_income_page
 from app.pages.placeholders import register_placeholder_pages
 
@@ -39,6 +40,7 @@ register_auth_page()
 register_dashboard_page()
 register_expenses_page()
 register_income_page()
+register_fixed_expenses_page()
 register_placeholder_pages()
 
 

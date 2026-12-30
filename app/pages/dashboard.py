@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional
 
 from fastapi.responses import RedirectResponse
 from nicegui import ui
 
 from app.services.categories import get_category_icon
+from app.services.fixed_expense_service import (
+    FixedExpenseMonthStatus,
+    build_fixed_month_report,
+    list_fixed_expenses,
+)
 from app.services.transaction_service import (
     Transaction,
     list_month_transactions,
@@ -42,6 +48,7 @@ def register_dashboard_page() -> None:
             "loading": True,
             "error": "",
             "transactions": [],
+            "fixed_items": [],
         }
 
         with app_layout("Inicio", "/"):
@@ -111,7 +118,7 @@ def register_dashboard_page() -> None:
                     "bg-rose-50",
                 )
 
-            # Botones de acción rápida (abren directo el formulario de nuevo movimiento)
+            # Botones de acción rápida
             with ui.card().classes(
                 "w-full rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-5"
             ):
@@ -134,10 +141,27 @@ def register_dashboard_page() -> None:
                         "text-white rounded-xl px-4 font-semibold"
                     )
                     ui.button(
-                        "Ver todos mis gastos",
-                        icon="receipt_long",
-                        on_click=lambda: ui.navigate.to("/gastos"),
+                        "Gastos fijos",
+                        icon="event_repeat",
+                        on_click=lambda: ui.navigate.to("/gastos-fijos"),
                     ).props("outline no-caps").classes("text-slate-700 rounded-xl")
+
+            # Resumen de Gastos fijos del mes
+            with ui.card().classes(
+                "w-full rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-5 gap-3"
+            ):
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon("event_repeat", size="xs").classes("text-emerald-600")
+                        ui.label("Compromisos fijos del mes").classes(
+                            "text-base font-semibold text-slate-800"
+                        )
+                    ui.button(
+                        "Administrar",
+                        on_click=lambda: ui.navigate.to("/gastos-fijos"),
+                    ).props("flat dense no-caps").classes("text-xs text-emerald-700")
+
+                fixed_summary_container = ui.column().classes("w-full gap-2")
 
             # Últimos movimientos del mes
             with ui.card().classes(
@@ -184,6 +208,67 @@ def register_dashboard_page() -> None:
                 )
                 balance_sub_lbl.set_text("Sin diferencia por ahora")
 
+            # Actualizar bloque de gastos fijos
+            fixed_statuses, fixed_overview = build_fixed_month_report(
+                state["fixed_items"],
+                txs,
+                state["month_key"],
+            )
+            fixed_summary_container.clear()
+            with fixed_summary_container:
+                if state["loading"]:
+                    ui.label("Revisando tus pagos fijos...").classes(
+                        "text-xs text-slate-500"
+                    )
+                elif fixed_overview.active_count == 0:
+                    ui.label(
+                        "Aún no has configurado gastos fijos (como alquiler, luz o internet)."
+                    ).classes("text-sm text-slate-500")
+                elif fixed_overview.pending_count == 0:
+                    with ui.row().classes(
+                        "items-center gap-2 text-emerald-700 bg-emerald-50 rounded-xl px-3 py-2 w-full"
+                    ):
+                        ui.icon("check_circle", size="xs")
+                        ui.label(
+                            f"¡Tus {fixed_overview.active_count} gastos fijos de este mes están al día!"
+                        ).classes("text-sm font-medium")
+                else:
+                    pend_items: list[FixedExpenseMonthStatus] = [
+                        s
+                        for s in fixed_statuses
+                        if s.status not in ("paid", "paused")
+                    ]
+                    pend_w = (
+                        "pago pendiente"
+                        if fixed_overview.pending_count == 1
+                        else "pagos pendientes"
+                    )
+                    ui.label(
+                        f"Te quedan {fixed_overview.pending_count} {pend_w} por {format_crc(fixed_overview.total_pending)}:"
+                    ).classes("text-xs font-medium text-slate-600")
+                    for st in pend_items[:3]:
+                        badge_cls = (
+                            "text-rose-700 bg-rose-50"
+                            if st.status == "overdue"
+                            else "text-amber-800 bg-amber-50"
+                        )
+                        with ui.row().classes(
+                            "w-full items-center justify-between gap-2 py-1.5 border-b border-slate-100 last:border-b-0 no-wrap"
+                        ):
+                            with ui.row().classes(
+                                "items-center gap-2 min-w-0 flex-1 no-wrap"
+                            ):
+                                ui.label(st.item.name).classes(
+                                    "text-sm font-semibold text-slate-800 truncate"
+                                )
+                                ui.label(st.status_label).classes(
+                                    f"text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 {badge_cls}"
+                                )
+                            ui.label(format_crc(st.item.amount)).classes(
+                                "text-sm font-bold text-slate-800 shrink-0"
+                            )
+
+            # Actualizar lista de movimientos recientes
             recent_container.clear()
             with recent_container:
                 if state["loading"]:
@@ -254,13 +339,19 @@ def register_dashboard_page() -> None:
             state["loading"] = True
             state["error"] = ""
             refresh_dashboard_ui()
-            res = await list_month_transactions(user.uid, state["month_key"])
+            tx_res, fixed_res = await asyncio.gather(
+                list_month_transactions(user.uid, state["month_key"]),
+                list_fixed_expenses(user.uid),
+            )
             state["loading"] = False
-            if res.ok and res.data is not None:
-                state["transactions"] = res.data
+            if tx_res.ok and tx_res.data is not None:
+                state["transactions"] = tx_res.data
             else:
                 state["transactions"] = []
-                state["error"] = res.message
+                state["error"] = tx_res.message
+
+            if fixed_res.ok and fixed_res.data is not None:
+                state["fixed_items"] = fixed_res.data
             refresh_dashboard_ui()
 
         refresh_dashboard_ui()

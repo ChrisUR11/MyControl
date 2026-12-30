@@ -16,12 +16,6 @@ from app.ui.session import redirect_if_unauthenticated
 
 SECTIONS: list[tuple[str, str, str, str]] = [
     (
-        "/gastos-fijos",
-        "Gastos fijos",
-        "event_repeat",
-        "Aquí podrás organizar tus pagos mensuales fijos como alquiler, recibos y suscripciones.",
-    ),
-    (
         "/tendencias",
         "Tendencias",
         "bar_chart",
